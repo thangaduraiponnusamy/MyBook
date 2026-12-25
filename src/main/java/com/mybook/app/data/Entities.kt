@@ -1,5 +1,6 @@
 package com.mybook.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -7,7 +8,8 @@ import java.time.LocalDate
 
 enum class ExpenseType { EXPENSE, SETTLEMENT, INCOME }
 
-enum class CategoryKind { EXPENSE, INCOME }
+/** REMINDER = renewal / expiry types (ATM card, driving licence, insurance...). */
+enum class CategoryKind { EXPENSE, INCOME, REMINDER }
 
 enum class RepeatRule(val label: String) {
     NONE("Once"),
@@ -38,7 +40,7 @@ data class MemberEntity(
     val name: String,
 )
 
-/** Shared by all books and editable from the admin page. */
+/** Book categories, editable by book admins. */
 @Entity(tableName = "categories")
 data class CategoryEntity(
     @PrimaryKey val id: String,
@@ -64,9 +66,14 @@ data class ExpenseEntity(
     val receiptPath: String?,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Firebase uid of the login that added the entry; empty for a new entry. */
+    @ColumnInfo(defaultValue = "''") val createdBy: String = "",
 )
 
-/** An upcoming payment that shows up under the bell icon when it is due. */
+/**
+ * A payment (expense category) or renewal / expiry (reminder category) that shows up under the bell icon
+ * from [remindDaysBefore] days before [dueDate]. Renewals may have amountMinor = 0.
+ */
 @Entity(tableName = "reminders", indices = [Index("bookId", "dueDate")])
 data class ReminderEntity(
     @PrimaryKey val id: String,
@@ -76,4 +83,8 @@ data class ReminderEntity(
     val categoryId: String,
     val dueDate: LocalDate,
     val repeat: RepeatRule,
-)
+    @ColumnInfo(defaultValue = "0") val remindDaysBefore: Int = 0,
+    @ColumnInfo(defaultValue = "''") val note: String = "",
+) {
+    fun needsAttention(today: LocalDate): Boolean = !dueDate.minusDays(remindDaysBefore.toLong()).isAfter(today)
+}

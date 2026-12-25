@@ -1,0 +1,14 @@
+{
+  "name": "mybook-web-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --only auth,firestore,hosting --project demo-mybook \"node --test --test-concurrency=1 test/rules.test.mjs test/web.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.1.0",
+    "firebase-tools": "^14.0.0",
+    "playwright": "1.48.2"
+  }
+}

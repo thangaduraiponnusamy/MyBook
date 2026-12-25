@@ -94,6 +94,9 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE bookId = :bookId ORDER BY dueDate")
     fun observe(bookId: String): Flow<List<ReminderEntity>>
 
+    @Query("SELECT * FROM reminders ORDER BY dueDate")
+    suspend fun listAll(): List<ReminderEntity>
+
     @Query("SELECT COUNT(*) FROM reminders WHERE categoryId = :categoryId")
     suspend fun countForCategory(categoryId: String): Int
 

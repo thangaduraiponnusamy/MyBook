@@ -146,7 +146,7 @@ private fun DueBanner(count: Int, onClick: () -> Unit) {
         Text("⏰", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.width(12.dp))
         Text(
-            if (count == 1) "1 payment is due. Tap to review." else "$count payments are due. Tap to review.",
+            if (count == 1) "1 reminder needs attention. Tap to review." else "$count reminders need attention. Tap to review.",
             color = Color(0xFF92400E),
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),

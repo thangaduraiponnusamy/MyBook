@@ -14,7 +14,7 @@ import androidx.navigation.navArgument
 import com.mybook.app.MyBookApp
 import com.mybook.app.ui.admin.AdminScreen
 import com.mybook.app.ui.alerts.AlertsScreen
-import com.mybook.app.ui.backup.RestoreGate
+import com.mybook.app.ui.auth.AuthGate
 import com.mybook.app.ui.balances.BalancesScreen
 import com.mybook.app.ui.books.BooksScreen
 import com.mybook.app.ui.expenses.CategoryEntriesScreen
@@ -25,7 +25,7 @@ import com.mybook.app.ui.home.HomeScreen
 
 @Composable
 fun MyBookRoot() {
-    RestoreGate {
+    AuthGate {
         val container = (LocalContext.current.applicationContext as MyBookApp).container
         val activeBookId by container.prefs.activeBookId.collectAsStateWithLifecycle()
         val bookId = activeBookId
