@@ -14,6 +14,8 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.mybook.app.BuildConfig
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.tasks.await
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -104,25 +107,28 @@ class AuthManager(private val context: Context, private val cloud: Cloud?, priva
 
     val ready: Session.Ready? get() = _session.value as? Session.Ready
 
+    // Bumped on every sign-in/out; a profile load that finishes after a newer change is ignored.
+    private val authChanges = AtomicInteger()
+
     init {
         cloud?.auth?.addAuthStateListener { auth ->
+            val change = authChanges.incrementAndGet()
             val user = auth.currentUser
             if (user == null) {
                 if (_session.value !is Session.SignedOut) _session.value = Session.SignedOut()
             } else if ((_session.value as? Session.Ready)?.uid != user.uid) {
-                scope.launch { load(user) }
+                scope.launch { load(user, change) }
             }
         }
     }
 
-    private suspend fun load(user: FirebaseUser) {
+    private suspend fun load(user: FirebaseUser, change: Int) {
         _session.value = Session.Loading
         try {
             val profile = ensureProfile(user)
-            // Signed out (or switched user) while the profile was loading.
-            if (cloud!!.auth.currentUser?.uid != user.uid) return
+            if (change != authChanges.get()) return
             if (profile.disabled) {
-                cloud.auth.signOut()
+                cloud!!.auth.signOut()
                 _session.value = Session.SignedOut("This account is disabled. Ask the master (admin2).")
             } else {
                 _session.value = Session.Ready(user, profile)
@@ -131,9 +137,8 @@ class AuthManager(private val context: Context, private val cloud: Cloud?, priva
             throw e
         } catch (e: Exception) {
             Log.w("MyBook", "Profile load failed", e)
-            // A late failure of an older login must not sign out the user who is signed in now.
-            if (cloud!!.auth.currentUser?.uid != user.uid) return
-            cloud.auth.signOut()
+            if (change != authChanges.get()) return
+            cloud!!.auth.signOut()
             _session.value = Session.SignedOut(friendlyError(e).message)
         }
     }
@@ -144,27 +149,38 @@ class AuthManager(private val context: Context, private val cloud: Cloud?, priva
         val email = user.email.orEmpty()
         val ref = db.collection("users").document(user.uid)
         val snap = ref.get().await()
-        if (snap.exists()) {
-            return Profile(
-                name = snap.getString("name").orEmpty(),
-                mustChangePassword = snap.getBoolean("mustChangePassword") == true,
-                disabled = snap.getBoolean("disabled") == true,
-            )
-        }
+        if (snap.exists()) return snap.toProfile()
         val name = if (email == Login.MASTER_EMAIL) "Master" else Login.display(email)
-        ref.set(
-            mapOf(
-                "login" to email,
-                "name" to name,
-                "mustChangePassword" to true,
-                "disabled" to false,
-                "createdAt" to FieldValue.serverTimestamp(),
-            ),
-        ).await()
+        try {
+            ref.set(
+                mapOf(
+                    "login" to email,
+                    "name" to name,
+                    "mustChangePassword" to true,
+                    "disabled" to false,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        } catch (e: FirebaseFirestoreException) {
+            // Another load of the same login created it first (a second create counts as a denied update).
+            val now = ref.get(Source.SERVER).await()
+            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED || !now.exists()) throw e
+            return now.toProfile()
+        }
         val loginRef = db.collection("logins").document(email)
-        if (!loginRef.get().await().exists()) loginRef.set(mapOf("uid" to user.uid, "name" to name)).await()
+        try {
+            if (!loginRef.get().await().exists()) loginRef.set(mapOf("uid" to user.uid, "name" to name)).await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED || !loginRef.get(Source.SERVER).await().exists()) throw e
+        }
         return Profile(name, mustChangePassword = true, disabled = false)
     }
+
+    private fun DocumentSnapshot.toProfile() = Profile(
+        name = getString("name").orEmpty(),
+        mustChangePassword = getBoolean("mustChangePassword") == true,
+        disabled = getBoolean("disabled") == true,
+    )
 
     suspend fun signIn(login: String, password: String) {
         val email = Login.toEmail(login)
