@@ -110,6 +110,52 @@ The workflow `.github/workflows/build-apk.yml` runs on every push to `main` and 
 
 ---
 
+## Web app (Firebase) – `web/`
+
+Browser version with logins and shared books. Data is stored in **Cloud Firestore**, one document per book with its own `categories`, `entries` and `reminders`. Books are fully separate.
+The Android app still keeps its own data on the phone (syncing it with the web app is a later step).
+
+### Login
+| Login with | Example | Notes |
+|---|---|---|
+| Email | `ravi@gmail.com` | "Send reset email" works |
+| Mobile number | `9876543210` | 10 digits = +91. No SMS; password only |
+| `admin2` | `admin2` | Master user |
+
+Every new account (including `admin2`) must change its password at first login.
+
+### Roles
+| Action | Master (`admin2`) | Book admin | Book user |
+|---|---|---|---|
+| Create / rename / delete books | ✅ | – | – |
+| Users page (all accounts, disable, force password change) | ✅ | – | – |
+| Add members, create accounts, change roles | ✅ | ✅ (own books) | – |
+| Categories, book settings | ✅ | ✅ | – |
+| Add entries and reminders | ✅ | ✅ | ✅ |
+| Edit / delete entries | all | all | own only |
+
+The rules are enforced on the server in `web/firestore.rules`, not only in the UI.
+
+### One-time Firebase setup
+1. https://console.firebase.google.com → **Add project** (free Spark plan is enough).
+2. **Authentication → Sign-in method → Email/Password → Enable**.
+3. **Firestore Database → Create database** (production mode, region e.g. `asia-south1`).
+4. **Authentication → Users → Add user**: `admin2@mybook.local` with your default password. Do this first, so nobody else can take the master login. On first login the app asks to change it.
+5. **Hosting → Get started** (only to enable it).
+6. **Project settings → Service accounts → Generate new private key**. In GitHub repo **Settings → Secrets and variables → Actions**:
+   - Secret `FIREBASE_SERVICE_ACCOUNT` = content of the JSON file
+   - Variable `FIREBASE_PROJECT_ID` = your project id
+7. Push to `main` (or **Actions → Deploy web app → Run workflow**). The app is at `https://<project-id>.web.app`.
+
+Deploy from a PC instead (bash):
+```bash
+cd web
+npx firebase-tools login
+npx firebase-tools deploy --only hosting,firestore:rules --project <project-id>
+```
+
+---
+
 ## Project structure
 
 ```

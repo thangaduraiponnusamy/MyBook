@@ -1,0 +1,118 @@
+rules_version = '2';
+
+// Roles: master (admin2, all books) > book admin (members, categories, delete) > book user (add / update).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Keep in sync with MASTER_EMAIL in public/js/fb.js.
+    function isMaster() {
+      return request.auth != null && request.auth.token.email == 'admin2@mybook.local';
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function active() {
+      return request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().data.disabled != true;
+    }
+
+    function bookData(bookId) {
+      return get(/databases/$(database)/documents/books/$(bookId)).data;
+    }
+
+    function isMember(bookId) {
+      return isMaster() || (active() && request.auth.uid in bookData(bookId).members);
+    }
+
+    function isBookAdmin(bookId) {
+      return isMaster() || (active() && request.auth.uid in bookData(bookId).members
+        && bookData(bookId).members[request.auth.uid].role == 'admin');
+    }
+
+    function validText(value, max) {
+      return value is string && value.size() <= max;
+    }
+
+    function validDate(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    match /users/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || isMaster());
+      allow list: if isMaster();
+      // Accounts are created by the new user's own session (secondary app in the browser).
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['login', 'name', 'mustChangePassword', 'disabled', 'createdAt'])
+        && request.resource.data.login == request.auth.token.email
+        && validText(request.resource.data.name, 60)
+        && request.resource.data.disabled == false;
+      allow update: if
+        (request.auth != null && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'mustChangePassword'])
+          && request.resource.data.mustChangePassword == false
+          && validText(request.resource.data.name, 60))
+        || (isMaster() && uid != request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['disabled', 'mustChangePassword']));
+      allow delete: if false;
+    }
+
+    // Login (email or mobile) -> uid lookup, used when adding a member to a book. Doc id = login email.
+    match /logins/{login} {
+      allow get: if active() || isMaster();
+      allow list: if false;
+      allow create: if request.auth != null && request.auth.token.email == login
+        && request.resource.data.keys().hasOnly(['uid', 'name'])
+        && request.resource.data.uid == request.auth.uid
+        && validText(request.resource.data.name, 60);
+      allow update, delete: if false;
+    }
+
+    match /books/{bookId} {
+      allow get: if isMaster() || (active() && request.auth.uid in resource.data.members);
+      allow list: if isMaster() || (active() && request.auth.uid in resource.data.memberIds);
+      allow create: if isMaster()
+        && request.resource.data.memberIds.toSet() == request.resource.data.members.keys().toSet()
+        && validText(request.resource.data.name, 60);
+      allow delete: if isMaster();
+      allow update: if
+        (isMaster() || (active() && resource.data.members[request.auth.uid].role == 'admin'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds', 'settings'])))
+        && request.resource.data.memberIds.toSet() == request.resource.data.members.keys().toSet()
+        && validText(request.resource.data.name, 60);
+
+      match /categories/{id} {
+        allow read: if isMember(bookId);
+        allow write: if isBookAdmin(bookId);
+      }
+
+      match /entries/{id} {
+        function validEntry() {
+          let d = request.resource.data;
+          return d.type in ['EXPENSE', 'INCOME'] && d.amount is int && d.amount > 0
+            && validText(d.title, 120) && validText(d.note, 500) && validDate(d.date)
+            && d.createdBy is string;
+        }
+        allow read: if isMember(bookId);
+        allow create: if isMember(bookId) && validEntry() && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isMember(bookId) && validEntry() && request.resource.data.createdBy == resource.data.createdBy
+          && (isBookAdmin(bookId) || resource.data.createdBy == request.auth.uid);
+        allow delete: if isBookAdmin(bookId) || (isMember(bookId) && resource.data.createdBy == request.auth.uid);
+      }
+
+      match /reminders/{id} {
+        function validReminder() {
+          let d = request.resource.data;
+          return d.amount is int && d.amount >= 0 && validText(d.title, 120) && validText(d.note, 500)
+            && validDate(d.dueDate) && d.repeat in ['NONE', 'WEEKLY', 'MONTHLY', 'YEARLY']
+            && d.remindDaysBefore is int && d.remindDaysBefore >= 0 && d.remindDaysBefore <= 365;
+        }
+        allow read: if isMember(bookId);
+        allow create, update: if isMember(bookId) && validReminder();
+        // Members may delete: "Mark paid" on a one-time payment removes it.
+        allow delete: if isMember(bookId);
+      }
+    }
+  }
+}
