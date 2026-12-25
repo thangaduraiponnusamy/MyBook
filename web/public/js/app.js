@@ -13,6 +13,7 @@ function h(tag, props, ...children) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'value' || k === 'checked' || k === 'selected') late[k] = v;
     else if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v; // CSP style-src 'self' blocks style attributes, not CSSOM
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const c of children.flat()) {
@@ -23,7 +24,31 @@ function h(tag, props, ...children) {
   return el;
 }
 
-const field = (label, input, wide) => h('label', { class: wide ? 'field wide' : 'field' }, h('span', {}, label), input);
+function withToggle(input) {
+  const btn = h('button', {
+    type: 'button', 'aria-label': 'Show password',
+    onclick: () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      input.focus();
+    },
+  }, 'Show');
+  return h('span', { class: 'pw' }, input, btn);
+}
+
+let fieldSeq = 0;
+function field(label, input, wide) {
+  const cls = wide ? 'field wide' : 'field';
+  if (input.type !== 'password') return h('label', { class: cls }, h('span', {}, label), input);
+  input.id ||= `pw${++fieldSeq}`;
+  return h('div', { class: cls }, h('label', { for: input.id }, label), withToggle(input));
+}
+
+const brand = (href) => h(href ? 'a' : 'div', { href, class: 'brand' },
+  h('img', { src: '/logo.svg', alt: '', width: '32', height: '32' }),
+  h('span', {}, h('b', {}, 'MyBook'), h('small', {}, 'Shared expense book')));
 
 let toastTimer;
 function toast(text, error) {
@@ -104,15 +129,22 @@ function catOptions(categories, kind, selected) {
 
 // ---------- layout ----------
 function shell(title, ...content) {
-  const nav = h('nav', { class: 'top' },
-    h('a', { href: '#/books', class: 'brand' }, 'MyBook'),
-    h('a', { href: '#/books' }, 'Books'),
-    state.master && h('a', { href: '#/users' }, 'Users'),
+  const page = location.hash.split('/')[1] || 'books';
+  const link = (href, label, on) => h('a', { href, class: on ? 'on' : '' }, label);
+  const name = state.profile?.name || '';
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  const top = h('header', { class: 'top' },
+    brand('#/books'),
+    h('nav', { class: 'links' },
+      link('#/books', 'Books', page === 'books' || page === 'book'),
+      state.master && link('#/users', 'Users', page === 'users')),
     h('div', { class: 'grow' }),
-    h('span', { class: 'who' }, state.profile?.name || '', state.master ? ' · Master' : ''),
-    !state.profile?.mustChangePassword && h('a', { href: '#/password' }, 'Change password'),
-    h('button', { class: 'link', onclick: () => fb.logOut() }, 'Sign out'));
-  document.getElementById('app').replaceChildren(nav, h('main', {}, h('h1', {}, title), ...content));
+    h('div', { class: 'user' },
+      h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials),
+      h('span', { class: 'who' }, h('b', {}, name), h('small', {}, state.master ? 'Master' : 'Member')),
+      !state.profile?.mustChangePassword && h('a', { href: '#/password' }, 'Change password'),
+      h('button', { class: 'secondary', onclick: () => fb.logOut() }, 'Sign out')));
+  document.getElementById('app').replaceChildren(top, h('main', {}, h('div', { class: 'page-head' }, h('h1', {}, title)), ...content));
 }
 
 // ---------- login / password ----------
@@ -121,7 +153,7 @@ function renderLogin() {
   const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const btn = h('button', { type: 'submit' }, 'Sign in');
   const form = h('form', {
-    class: 'card narrow stack',
+    class: 'card stack',
     onsubmit: async (e) => {
       e.preventDefault();
       btn.disabled = true;
@@ -133,10 +165,11 @@ function renderLogin() {
       }
     },
   },
-  h('div', { class: 'brand' }, 'MyBook'),
-  h('p', { class: 'muted' }, 'Sign in with your email or mobile number. Ask your book admin if you have no account.'),
+  brand(),
+  h('h2', {}, 'Sign in'),
+  h('p', { class: 'muted' }, 'Use your email or mobile number. Ask your book admin if you have no account.'),
   field('Email or mobile', login), field('Password', pw), btn);
-  document.getElementById('app').replaceChildren(form);
+  document.getElementById('app').replaceChildren(h('div', { class: 'auth' }, form));
   login.focus();
 }
 
@@ -299,8 +332,8 @@ async function entriesTab(ctx) {
   return [
     h('div', { class: 'row', style: 'margin-bottom:12px' }, field('Month', monthInput)),
     h('div', { class: 'kpis' },
-      h('div', { class: 'kpi' }, h('div', {}, 'Income'), h('div', { class: 'v' }, fmt(income))),
-      h('div', { class: 'kpi' }, h('div', {}, 'Expense'), h('div', { class: 'v' }, fmt(expense))),
+      h('div', { class: 'kpi in' }, h('div', {}, 'Income'), h('div', { class: 'v' }, fmt(income))),
+      h('div', { class: 'kpi out' }, h('div', {}, 'Expense'), h('div', { class: 'v' }, fmt(expense))),
       h('div', { class: 'kpi' }, h('div', {}, 'Balance'), h('div', { class: 'v' }, fmt(income - expense)))),
     form,
     h('div', { class: 'card' }, entries.length ? h('table', {},
