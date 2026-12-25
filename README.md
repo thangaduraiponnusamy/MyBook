@@ -3,8 +3,8 @@
 Kotlin + Jetpack Compose app for tracking household, flatmate and trip expenses in **₹ INR**.
 Data lives on the phone (Room database), with optional **Google Drive backup** (like WhatsApp).
 
-- Package: `com.mybook.app` · minSdk 26 · targetSdk 35
-- Repo: https://github.com/thangaduraiponnusamy/app (APK built by GitHub Actions)
+- Package: `io.github.thangaduraiponnusamy.mybook` · minSdk 26 · targetSdk 36 (Google Play requirement)
+- Repo: https://github.com/thangaduraiponnusamy/MyBook (APK built by GitHub Actions)
 
 ---
 
@@ -107,6 +107,41 @@ The workflow `.github/workflows/build-apk.yml` runs on every push to `main` and 
    | `AURUM_KEY_PASSWORD` | key password |
 
    (The secret names keep the old `AURUM_` prefix used by the workflow.)
+
+---
+
+## Publish on Google Play
+
+| What | Where |
+|---|---|
+| Store texts (title, short + full description) | `play/listing/en-US/` |
+| "What's new" text for each release | `play/whatsnew/whatsnew-en-US` |
+| Privacy policy URL | `https://github.com/thangaduraiponnusamy/MyBook/blob/main/PRIVACY.md` |
+| Build + upload | **Actions → Release to Google Play → Run workflow** (track + draft/completed) |
+
+The app bundle (`.aab`) is signed with the release keystore above. In Play this key is the **upload key**; Google signs the app for users (Play App Signing).
+The package id was changed from `com.mybook.app` to `io.github.thangaduraiponnusamy.mybook` (unique on Play). An old APK install shows up as a separate app: back up in the old app, install the new one, restore.
+
+### One-time steps
+1. Create a developer account at https://play.google.com/console (25 USD once, ID check).
+2. **Create app** → name "MyBook", app, free.
+3. Run **Actions → Release to Google Play** once and download the `mybook-aab-<n>` artifact.
+4. Play Console → **Testing → Internal testing → Create release** → upload the `.aab` by hand (Google's API cannot do the first upload).
+5. Fill **App content**:
+   - Privacy policy: the URL above
+   - Ads: No · App access: no login needed · Target audience: 18+
+   - Data safety: no data collected, no data shared (all data stays on the phone)
+   - Content rating questionnaire (category Utility)
+6. **Store listing**: copy the texts from `play/listing/en-US/`, upload icon 512×512 PNG, feature graphic 1024×500 and 2–8 phone screenshots.
+7. New personal accounts: run a **closed test with at least 12 testers for 14 days** before you can apply for production.
+
+### Automatic upload (after the first manual upload)
+1. Google Cloud console → create a service account → **Keys → Add key → JSON**.
+2. Play Console → **Users and permissions → Invite** the service-account email → app permission "Release to testing tracks" (and "Release to production" if wanted).
+3. GitHub secret `PLAY_SERVICE_ACCOUNT_JSON` = content of the JSON file.
+4. Run the workflow: `internal` + `draft` to check in Play Console, later `production`.
+
+Version code = build time in UTC (`yyDDDHHmm`), so every APK and Play build is higher than the one before.
 
 ---
 

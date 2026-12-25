@@ -1,0 +1,27 @@
+MyBook is a simple expense tracker for your home, flatmates and trips. All amounts are in Indian Rupees (₹).
+
+BOOKS
+• Keep separate books, e.g. Home, Flatmates, Goa trip
+• Add members to each book
+
+EXPENSES AND INCOME
+• Add expenses and income with category, date and an optional receipt photo
+• Optional equal split with other members
+• Balances and "settle up" show who owes whom
+
+REPORTS
+• Week, month and year totals
+• Spending donut by category
+• Monthly bar chart, by category and by payer
+• Export to CSV (Excel)
+
+REMINDERS
+• Payments: rent, EMI, school fees, bills ("Mark paid" records the expense)
+• Renewals and expiry dates: ATM / debit card, credit card, driving licence, passport, vehicle insurance, PUC, health and life insurance, FD maturity, warranty, subscriptions, birthdays and more
+• Choose how many days before you want to be reminded
+• Daily phone notification for reminders that need attention
+
+PRIVATE BY DESIGN
+• No account, no ads, no tracking
+• Your data stays on your phone
+• Optional backup to your own Google Drive (or any folder you choose), with restore after reinstall

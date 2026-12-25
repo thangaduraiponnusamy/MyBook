@@ -10,14 +10,18 @@ val releaseKeystore = System.getenv("AURUM_KEYSTORE_PATH")?.let { file(it) }?.ta
 
 android {
     namespace = "com.mybook.app"
-    compileSdk = 35
+    compileSdk = 36
+
+    val runNumber = System.getenv("GITHUB_RUN_NUMBER")
 
     defaultConfig {
-        applicationId = "com.mybook.app"
+        // Play Store id: permanent once published.
+        applicationId = "io.github.thangaduraiponnusamy.mybook"
         minSdk = 26
-        targetSdk = 35
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        targetSdk = 36
+        // CI sets VERSION_CODE from the UTC time (yyDDDHHmm) so APK and Play builds always go up.
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: runNumber?.toIntOrNull() ?: 1
+        versionName = "1.0.${runNumber ?: "0"}"
     }
 
     signingConfigs {

@@ -1,0 +1,83 @@
+name: Release to Google Play
+
+# Manual only. The very first upload must be done by hand in Play Console (download the .aab artifact from this run).
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Play track
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+      status:
+        description: draft = review and roll out in Play Console; completed = roll out now
+        type: choice
+        options: [draft, completed]
+        default: draft
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    env:
+      HAS_PLAY_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Android SDK 36 + version code
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" > /dev/null
+          echo "VERSION_CODE=$(date -u +%y%j%H%M)" >> "$GITHUB_ENV"
+
+      - name: Decode upload keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AURUM_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::AURUM_KEYSTORE_BASE64 is not set. Play needs a signed bundle (see README: Release signing)."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/aurum-release.jks"
+          echo "AURUM_KEYSTORE_PATH=$RUNNER_TEMP/aurum-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build app bundle (.aab)
+        env:
+          AURUM_KEYSTORE_PASSWORD: ${{ secrets.AURUM_KEYSTORE_PASSWORD }}
+          AURUM_KEY_ALIAS: ${{ secrets.AURUM_KEY_ALIAS }}
+          AURUM_KEY_PASSWORD: ${{ secrets.AURUM_KEY_PASSWORD }}
+        run: |
+          gradle bundleRelease --no-daemon --stacktrace
+          mkdir -p dist
+          cp build/outputs/bundle/release/*.aab "dist/mybook-$VERSION_CODE.aab"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: mybook-aab-${{ env.VERSION_CODE }}
+          path: dist/*.aab
+          if-no-files-found: error
+
+      - name: Upload to Google Play
+        if: env.HAS_PLAY_ACCOUNT == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.github.thangaduraiponnusamy.mybook
+          releaseFiles: dist/*.aab
+          track: ${{ inputs.track }}
+          status: ${{ inputs.status }}
+          whatsNewDirectory: play/whatsnew
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/aurum-release.jks"
