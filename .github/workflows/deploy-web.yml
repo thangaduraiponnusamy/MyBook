@@ -22,8 +22,8 @@ jobs:
       - name: Check JS syntax
         run: for f in web/public/js/*.js; do node --check "$f"; done
 
-      - name: Deploy hosting + Firestore rules
-        working-directory: web
+      - name: Prepare credentials
+        id: creds
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
@@ -33,8 +33,30 @@ jobs:
             exit 0
           fi
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
-          npx --yes firebase-tools@14 deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive
+          echo "Service account: $(jq -r .client_email "$RUNNER_TEMP/firebase-sa.json")"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      # Hosting is deployed on its own so the website goes live even if the rules deploy is not allowed.
+      - name: Deploy hosting
+        if: steps.creds.outputs.ready == 'true'
+        working-directory: web
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          npx --yes firebase-tools@14 deploy --only hosting --project "$FIREBASE_PROJECT_ID" --non-interactive
+          echo "Website: https://$FIREBASE_PROJECT_ID.web.app"
+
+      - name: Deploy Firestore rules
+        if: steps.creds.outputs.ready == 'true'
+        working-directory: web
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-sa.json
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          if ! npx --yes firebase-tools@14 deploy --only firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive; then
+            echo "::warning::Firestore rules not deployed. Give the service account above the role 'Firebase Rules Admin' in Google Cloud IAM, or publish web/firestore.rules once in Firebase Console > Firestore > Rules."
+          fi
 
       - name: Remove credentials
         if: always()
