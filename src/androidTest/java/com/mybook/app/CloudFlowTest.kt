@@ -48,8 +48,8 @@ class CloudFlowTest {
             ?: error("Sign-out not done: ${auth.session.value}")
     }
 
-    private fun entry(bookId: String, title: String, paidBy: String) = ExpenseEntity(
-        id = UUID.randomUUID().toString(), bookId = bookId, title = title, amountMinor = 12_345, categoryId = "food",
+    private fun entry(bookId: String, title: String, paidBy: String, categoryId: String) = ExpenseEntity(
+        id = UUID.randomUUID().toString(), bookId = bookId, title = title, amountMinor = 12_345, categoryId = categoryId,
         date = LocalDate.now(), paidBy = paidBy, splitWith = listOf(paidBy), type = ExpenseType.EXPENSE, note = "",
         receiptPath = null, createdAt = 0, updatedAt = 0,
     )
@@ -66,22 +66,23 @@ class CloudFlowTest {
 
         // Master: first login creates the profile; book with default categories and people.
         val master = signIn("admin2", masterPassword)
-        assertTrue(master.master)
+        assertTrue("admin2 is master", master.master)
         val name = "Test ${System.currentTimeMillis()}"
         repo.createBook(name, listOf("Durai", "Thanga"))
         val book = repo.listMyBooks().first { it.book.name == name }
         val bookId = book.book.id
         assertEquals(listOf("Durai", "Thanga"), book.people.map { it.name })
-        assertTrue(repo.listCategories(bookId).any { it.id == "food" })
+        val food = repo.listCategories(bookId).firstOrNull { it.name == "Food" }?.id
+        assertNotNull("default category Food", food)
         assertEquals(BookRole.MASTER, repo.roleOf(book))
 
         // Master entry, reminder, settings.
         val payer = book.people.first().id
-        val masterEntry = entry(bookId, "Milk", payer)
+        val masterEntry = entry(bookId, "Milk", payer, food!!)
         repo.saveExpense(masterEntry)
         val saved = repo.getExpense(bookId, masterEntry.id)
         assertEquals(master.uid, saved?.createdBy)
-        val reminder = ReminderEntity(UUID.randomUUID().toString(), bookId, "Rent", 500_00, "food", LocalDate.now(), RepeatRule.MONTHLY, 3)
+        val reminder = ReminderEntity(UUID.randomUUID().toString(), bookId, "Rent", 500_00, food, LocalDate.now(), RepeatRule.MONTHLY, 3)
         repo.saveReminder(reminder)
         repo.payReminder(reminder)
         assertEquals(LocalDate.now().plusMonths(1), repo.listReminders(bookId).first().dueDate)
@@ -97,13 +98,13 @@ class CloudFlowTest {
 
         // User: must change password, sees the book, can add / edit own entries only.
         val user = signIn(phone, "temp-pass-123")
-        assertTrue(user.profile.mustChangePassword)
+        assertTrue("new user must change password", user.profile.mustChangePassword)
         auth.changePassword("temp-pass-123", "user-pass-456")
-        assertFalse(auth.ready!!.profile.mustChangePassword)
+        assertFalse("password changed", auth.ready!!.profile.mustChangePassword)
         val visible = repo.listMyBooks()
         assertEquals(listOf(bookId), visible.map { it.book.id })
         assertEquals(BookRole.USER, repo.roleOf(visible.first()))
-        val own = entry(bookId, "Bread", payer)
+        val own = entry(bookId, "Bread", payer, food)
         repo.saveExpense(own)
         repo.saveExpense(repo.getExpense(bookId, own.id)!!.copy(title = "Bread 2"))
         assertEquals("Bread 2", repo.getExpense(bookId, own.id)?.title)
@@ -120,7 +121,7 @@ class CloudFlowTest {
         assertEquals(user.uid, entries.first { it.id == own.id }.createdBy)
         repo.removeBookMember(bookId, user.uid)
         repo.deleteBook(bookId)
-        assertTrue(repo.listMyBooks().none { it.book.id == bookId })
+        assertTrue("book deleted", repo.listMyBooks().none { it.book.id == bookId })
         signOut()
 
         // Wrong password gives a plain message.
