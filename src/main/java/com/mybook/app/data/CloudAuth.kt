@@ -131,7 +131,9 @@ class AuthManager(private val context: Context, private val cloud: Cloud?, priva
             throw e
         } catch (e: Exception) {
             Log.w("MyBook", "Profile load failed", e)
-            cloud!!.auth.signOut()
+            // A late failure of an older login must not sign out the user who is signed in now.
+            if (cloud!!.auth.currentUser?.uid != user.uid) return
+            cloud.auth.signOut()
             _session.value = Session.SignedOut(friendlyError(e).message)
         }
     }

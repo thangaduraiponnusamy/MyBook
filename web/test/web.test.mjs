@@ -20,7 +20,8 @@ before(async () => {
   });
   assert.ok(res.ok || (await res.text()).includes('EMAIL_EXISTS'));
   browser = await chromium.launch();
-  page = await browser.newPage();
+  // The site CSP allows only the real Firebase servers; the emulators run on other local ports.
+  page = await browser.newPage({ bypassCSP: true });
   page.on('dialog', (d) => d.accept());
   page.on('console', (m) => logs.push(`${m.type()}: ${m.text()}`));
   page.on('requestfailed', (r) => logs.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));

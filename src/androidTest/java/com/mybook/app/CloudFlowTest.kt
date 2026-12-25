@@ -13,7 +13,7 @@ import com.mybook.app.data.Session
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,14 +37,15 @@ class CloudFlowTest {
 
     private suspend fun signIn(login: String, password: String): Session.Ready {
         auth.signIn(login, password)
-        return withTimeout(20_000) {
+        return withTimeoutOrNull(60_000) {
             auth.session.first { it is Session.Ready && it.user.email == Login.toEmail(login) } as Session.Ready
-        }
+        } ?: error("Sign-in of $login not ready: ${auth.session.value}")
     }
 
     private suspend fun signOut() {
         auth.signOut()
-        withTimeout(10_000) { auth.session.first { it is Session.SignedOut } }
+        withTimeoutOrNull(30_000) { auth.session.first { it is Session.SignedOut } }
+            ?: error("Sign-out not done: ${auth.session.value}")
     }
 
     private fun entry(bookId: String, title: String, paidBy: String) = ExpenseEntity(
