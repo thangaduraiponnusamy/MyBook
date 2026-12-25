@@ -38,6 +38,8 @@ class BookRepository(
     suspend fun listMembers(bookId: String): List<MemberEntity> = members.list(bookId)
     suspend fun listCategories(): List<CategoryEntity> = categories.list()
     suspend fun getExpense(id: String): ExpenseEntity? = expenses.get(id)
+    suspend fun listAllReminders(): List<ReminderEntity> = reminders.listAll()
+    suspend fun bookNames(): Map<String, String> = books.observeAll().first().associate { it.id to it.name }
 
     suspend fun ensureDefaultCategories() {
         if (categories.count() == 0) categories.upsertAll(DefaultCategories.all())

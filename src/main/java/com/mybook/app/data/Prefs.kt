@@ -39,6 +39,23 @@ class Prefs(context: Context) {
 
     val restoreDecided: Boolean get() = device.getBoolean(KEY_RESTORE_DECIDED, false)
 
+    // Admin-editable defaults; each reminder keeps its own days-before value.
+    private val _reminderDaysBefore = MutableStateFlow(prefs.getInt(KEY_REMINDER_DAYS, 7))
+    val reminderDaysBefore: StateFlow<Int> = _reminderDaysBefore.asStateFlow()
+
+    private val _notifyHour = MutableStateFlow(prefs.getInt(KEY_NOTIFY_HOUR, 9))
+    val notifyHour: StateFlow<Int> = _notifyHour.asStateFlow()
+
+    fun setReminderDaysBefore(days: Int) {
+        prefs.edit().putInt(KEY_REMINDER_DAYS, days).apply()
+        _reminderDaysBefore.value = days
+    }
+
+    fun setNotifyHour(hour: Int) {
+        prefs.edit().putInt(KEY_NOTIFY_HOUR, hour).apply()
+        _notifyHour.value = hour
+    }
+
     fun setActiveBook(id: String?) {
         prefs.edit().putString(KEY_ACTIVE_BOOK, id).apply()
         _activeBookId.value = id
@@ -72,5 +89,7 @@ class Prefs(context: Context) {
         const val KEY_BACKUP_FREQUENCY = "backup_frequency"
         const val KEY_LAST_BACKUP = "last_backup_at"
         const val KEY_RESTORE_DECIDED = "restore_decided"
+        const val KEY_REMINDER_DAYS = "reminder_days_before"
+        const val KEY_NOTIFY_HOUR = "notify_hour"
     }
 }

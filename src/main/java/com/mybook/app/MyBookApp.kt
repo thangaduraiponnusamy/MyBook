@@ -5,6 +5,7 @@ import android.content.Context
 import com.mybook.app.data.BookRepository
 import com.mybook.app.data.MyBookDatabase
 import com.mybook.app.data.Prefs
+import com.mybook.app.data.ReminderNotifier
 import com.mybook.app.data.backup.BackupManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,9 +36,11 @@ class AppContainer(context: Context) {
         receiptsDir = File(appContext.filesDir, "receipts"),
     )
     val backupManager = BackupManager(appContext, database, prefs)
+    val reminderNotifier = ReminderNotifier(appContext, prefs)
 
     init {
         appScope.launch { repository.ensureDefaultCategories() }
         backupManager.applySchedule()
+        reminderNotifier.schedule()
     }
 }

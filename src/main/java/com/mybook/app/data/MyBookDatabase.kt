@@ -8,6 +8,7 @@ import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.mybook.app.domain.DefaultCategories
 import java.time.LocalDate
 
 class Converters {
@@ -32,7 +33,7 @@ class Converters {
         ExpenseEntity::class,
         ReminderEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -54,10 +55,24 @@ abstract class MyBookDatabase : RoomDatabase() {
             }
         }
 
+        // v5: renewal / expiry reminders (remind days before, note) and default reminder types.
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `reminders` ADD COLUMN `remindDaysBefore` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `reminders` ADD COLUMN `note` TEXT NOT NULL DEFAULT ''")
+                DefaultCategories.reminderTypes().forEach {
+                    db.execSQL(
+                        "INSERT INTO `categories` (`id`, `name`, `emoji`, `color`, `kind`, `sortOrder`) VALUES (?, ?, ?, ?, ?, ?)",
+                        arrayOf<Any>(it.id, it.name, it.emoji, it.color, it.kind.name, it.sortOrder),
+                    )
+                }
+            }
+        }
+
         // POC: schema changes without a migration reset local data.
         fun create(context: Context): MyBookDatabase =
             Room.databaseBuilder(context, MyBookDatabase::class.java, "mybook.db")
-                .addMigrations(MIGRATION_2_4, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_4, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
                 .build()
     }

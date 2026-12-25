@@ -36,15 +36,21 @@ Data lives on the phone (Room database), with optional **Google Drive backup** (
 - **Split is optional**: "Split with others" switch (off by default = payer's own expense). When on, choose who shares it equally.
 - Optional receipt photo (expenses only).
 
-### Payment alerts (bell icon)
-- Reminders for rent, EMI, school fees, bills: amount, due date, repeat (Once / Weekly / Monthly / Yearly), category.
-- The bell shows a **badge** when something is due today or overdue.
-- **Mark paid** records an expense and moves the reminder to its next due date.
-- In-app only (no system notifications yet).
+### Reminders (bell icon)
+| Type | Examples | Button |
+|---|---|---|
+| **Payment** | Rent, EMI, school fees, bills | **Mark paid** = records an expense, moves to next due date |
+| **Renewal / expiry** | ATM / debit card, credit card, driving licence, passport, vehicle insurance, PUC, service, health / life insurance, FD maturity, warranty, subscription, gas cylinder, medicine, birthday, anniversary | **Renewed** = set the new expiry date |
+
+- Each reminder: type, name, amount (optional for renewals), due / expiry date, repeat (Once / Weekly / Monthly / Yearly), **remind me N days before**, note.
+- Shows under **Needs attention** (and on the bell badge + Home banner) from N days before the date.
+- **Phone notification** once a day for every reminder that needs attention (Android 13+ asks for permission when you open Reminders).
+- Renewal types are editable in Admin ("Renewal / expiry types"). Note field: never store card numbers, PIN or CVV.
 
 ### Admin page (☰ menu → Admin)
 - **Google Drive backup** (see below).
-- Add / edit / delete **expense and income categories** (name, emoji, colour). Used categories can't be deleted.
+- **Reminders**: default "remind days before" for new reminders (7) and daily notification hour (9).
+- Add / edit / delete **expense, income and renewal / expiry categories** (name, emoji, colour). Used categories can't be deleted.
 - Add / remove **members** (members with entries can't be removed).
 
 ### Balances & settle up (☰ menu)
@@ -72,7 +78,12 @@ Data lives on the phone (Room database), with optional **Google Drive backup** (
 
 ## Build the APK (GitHub Actions)
 
-The workflow `.github/workflows/build-apk.yml` runs on every push to `main` or manually (**Actions → Build APK → Run workflow**). Download the `mybook-apk-<n>` artifact (zip with the APK).
+The workflow `.github/workflows/build-apk.yml` runs on every push to `main` and `task/**` branches, or manually (**Actions → Build APK → Run workflow**).
+
+| Where | How to download |
+|---|---|
+| **Releases** (main only) | Phone browser: `https://github.com/thangaduraiponnusamy/MyBook/releases/latest/download/MyBook.apk` (or repo → Releases) |
+| Artifacts (every build) | Actions → run → `mybook-apk-<n>` (zip, needs GitHub login) |
 
 - **Without signing secrets** → debug APK signed with a random key per build. Uninstall the previous build before installing (data is lost, so back up first and restore after).
 - **With signing secrets** → release APK that installs over older versions and keeps data.
@@ -106,8 +117,9 @@ src/main/java/com/mybook/app/
   MyBookApp.kt              App + AppContainer (manual DI: prefs, repository, backupManager)
   MainActivity.kt           Edge-to-edge, light system bars
   data/
-    Entities.kt             Book, Member, Category, Expense (type EXPENSE/SETTLEMENT/INCOME), Reminder
-    Daos.kt, MyBookDatabase.kt   Room v4 (migrations 2→4 no-op, 3→4 drops the old sms_imports table; others destructive)
+    Entities.kt             Book, Member, Category (EXPENSE/INCOME/REMINDER), Expense (type EXPENSE/SETTLEMENT/INCOME), Reminder
+    Daos.kt, MyBookDatabase.kt   Room v5 (2→4, 3→4, 4→5 migrated; 4→5 adds remindDaysBefore/note + renewal types)
+    ReminderNotifier.kt     Daily WorkManager job + phone notifications for reminders that need attention
     BookRepository.kt       All data operations (books, members, categories, entries, reminders, CSV)
     Prefs.kt                Active book, backup location (URI + name)/frequency/last time, device-only restore flag
     backup/BackupManager.kt Zip backup to a user-chosen document URI (SAF), restore from a picked file, WorkManager schedule, BackupWorker
@@ -120,7 +132,7 @@ src/main/java/com/mybook/app/
     books/                  Book list + create/rename dialogs
     home/                   HomeScreen (menu, bell, tabs), DashboardTab (balance card, donut), CategoriesTab, IncomeTab, ReportsTab
     expenses/               EntryEditScreen (add/edit, optional split, inline category), CategoryEntriesScreen
-    alerts/                 Payment reminders
+    alerts/                 Reminders (payments + renewals / expiry)
     balances/               Balances & settle up
     admin/                  Admin (backup, categories, members)
     backup/                 BackupSection (Admin), RestoreGate (startup restore prompt)
@@ -132,8 +144,8 @@ src/main/java/com/mybook/app/
 ---
 
 ## Limitations / ideas for next steps
-- Payment reminders are in-app only: no system notifications yet (add WorkManager + POST_NOTIFICATIONS).
+- Notifications run once a day at the set hour (Android may delay them a little in battery saver).
 - Bank SMS reading was tried and removed: Play Protect blocks sideloaded apps that request SMS permissions.
 - No multi-phone live sharing (each phone has its own data; Drive backup is per Google account).
-- Database migrations: 2→4 and 3→4 are migrated; other schema changes reset data (POC).
+- Database migrations: 2→4, 3→4 and 4→5 are migrated; other schema changes reset data (POC).
 - Split is equal shares only (no custom amounts or percentages yet).

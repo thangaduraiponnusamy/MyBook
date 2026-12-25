@@ -74,9 +74,33 @@ object DefaultCategories {
         Triple("Other income", "💰", 0xFF94A3B8),
     )
 
+    private val reminder = listOf(
+        Triple("ATM / Debit card", "💳", 0xFF3B82F6),
+        Triple("Credit card", "💳", 0xFF8B5CF6),
+        Triple("Driving licence", "🪪", 0xFFF59E0B),
+        Triple("Passport", "🛂", 0xFF6366F1),
+        Triple("Vehicle insurance", "🚗", 0xFF06B6D4),
+        Triple("Vehicle PUC", "💨", 0xFF22C55E),
+        Triple("Vehicle service", "🔧", 0xFFA16207),
+        Triple("Health insurance", "🏥", 0xFFEF4444),
+        Triple("Life insurance", "🛡️", 0xFF10B981),
+        Triple("FD / RD maturity", "🏦", 0xFF3B82F6),
+        Triple("Warranty", "🧾", 0xFF94A3B8),
+        Triple("Subscription", "📺", 0xFFEC4899),
+        Triple("Gas cylinder", "🔥", 0xFFF59E0B),
+        Triple("Medicine refill", "💊", 0xFFEF4444),
+        Triple("Birthday", "🎂", 0xFFF472B6),
+        Triple("Anniversary", "💍", 0xFFEC4899),
+        Triple("Other", "📌", 0xFF94A3B8),
+    )
+
     fun all(): List<CategoryEntity> =
         expense.mapIndexed { i, (name, emoji, color) -> category(name, emoji, color, CategoryKind.EXPENSE, i) } +
-            income.mapIndexed { i, (name, emoji, color) -> category(name, emoji, color, CategoryKind.INCOME, 100 + i) }
+            income.mapIndexed { i, (name, emoji, color) -> category(name, emoji, color, CategoryKind.INCOME, 100 + i) } +
+            reminderTypes()
+
+    fun reminderTypes(): List<CategoryEntity> =
+        reminder.mapIndexed { i, (name, emoji, color) -> category(name, emoji, color, CategoryKind.REMINDER, 200 + i) }
 
     private fun category(name: String, emoji: String, color: Long, kind: CategoryKind, order: Int) =
         CategoryEntity(UUID.randomUUID().toString(), name, emoji, color, kind, order)

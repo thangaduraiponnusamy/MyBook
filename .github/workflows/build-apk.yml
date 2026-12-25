@@ -3,10 +3,10 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "task/**"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -56,6 +56,26 @@ jobs:
           name: mybook-apk-${{ github.run_number }}
           path: dist/*.apk
           if-no-files-found: error
+
+      # main only: a Release with a fixed asset name gives a stable phone download link:
+      # https://github.com/<owner>/MyBook/releases/latest/download/MyBook.apk
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="1.0.${{ github.run_number }}"
+          cp dist/*.apk MyBook.apk
+          if [ "$BUILD_TYPE" = "release" ]; then
+            notes="Install over the previous version; your data is kept."
+          else
+            notes="Debug build (signing secrets not set): back up, uninstall the old app, install, then restore."
+          fi
+          gh release create "v$version" MyBook.apk \
+            --title "MyBook $version" \
+            --notes "$notes Commit: ${GITHUB_SHA::7}" \
+            --target "$GITHUB_SHA" \
+            --latest
 
       - name: Remove keystore
         if: always()

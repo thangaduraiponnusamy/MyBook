@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -66,12 +68,25 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import java.util.UUID
 
-class AdminViewModel(private val bookId: String, container: AppContainer) : ActionViewModel() {
+class AdminViewModel(private val bookId: String, private val container: AppContainer) : ActionViewModel() {
     private val repo = container.repository
     private val started = SharingStarted.WhileSubscribed(5_000)
 
     val categories = repo.observeCategories().stateIn(viewModelScope, started, emptyList())
     val members = repo.observeMembers(bookId).stateIn(viewModelScope, started, emptyList())
+    val reminderDaysBefore = container.prefs.reminderDaysBefore
+    val notifyHour = container.prefs.notifyHour
+
+    fun setReminderDaysBefore(input: String) {
+        input.toIntOrNull()?.takeIf { it in 0..365 }?.let(container.prefs::setReminderDaysBefore)
+    }
+
+    fun setNotifyHour(input: String) {
+        val hour = input.toIntOrNull()?.takeIf { it in 0..23 } ?: return
+        if (hour == notifyHour.value) return
+        container.prefs.setNotifyHour(hour)
+        container.reminderNotifier.schedule(replace = true)
+    }
 
     fun saveCategory(existing: CategoryEntity?, kind: CategoryKind, name: String, emoji: String, color: Long) = action {
         val saved = repo.upsertCategory(existing, kind, name, emoji, color)
@@ -109,19 +124,48 @@ fun AdminScreen(bookId: String, onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<CategoryEntity?>(null) }
     var removing by remember { mutableStateOf<MemberEntity?>(null) }
     var memberName by rememberSaveable { mutableStateOf("") }
+    val daysBefore by vm.reminderDaysBefore.collectAsStateWithLifecycle()
+    val notifyHour by vm.notifyHour.collectAsStateWithLifecycle()
+    var daysInput by rememberSaveable(daysBefore) { mutableStateOf(daysBefore.toString()) }
+    var hourInput by rememberSaveable(notifyHour) { mutableStateOf(notifyHour.toString()) }
     MessageEffect(vm, snackbar)
 
     Scaffold(
-        topBar = { ScreenHeader("Admin", "Backup, categories & members", navigation = { BackButton(onBack) }) },
+        topBar = { ScreenHeader("Admin", "Backup, reminders, categories & members", navigation = { BackButton(onBack) }) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
             item { SectionHeader("Backup") }
             item { BackupSection(snackbar) }
+            item { SectionHeader("Reminders") }
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = daysInput,
+                        onValueChange = { input -> daysInput = input.filter { it.isDigit() }.take(3); vm.setReminderDaysBefore(daysInput) },
+                        label = { Text("Default: remind days before (0-365)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = hourInput,
+                        onValueChange = { input -> hourInput = input.filter { it.isDigit() }.take(2); vm.setNotifyHour(hourInput) },
+                        label = { Text("Daily notification hour (0-23)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             CategoryKind.entries.forEach { kind ->
                 item {
                     SectionHeader(
-                        if (kind == CategoryKind.EXPENSE) "Expense categories" else "Income categories",
+                        when (kind) {
+                            CategoryKind.EXPENSE -> "Expense categories"
+                            CategoryKind.INCOME -> "Income categories"
+                            CategoryKind.REMINDER -> "Renewal / expiry types"
+                        },
                         action = "Add",
                         onAction = { editing = CategoryEdit(kind, null) },
                     )

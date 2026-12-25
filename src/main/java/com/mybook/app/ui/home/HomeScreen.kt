@@ -83,7 +83,7 @@ class HomeViewModel(private val bookId: String, private val container: AppContai
     val categories = repo.observeCategories().stateIn(viewModelScope, started, emptyList())
     val entries = repo.observeExpenses(bookId).stateIn(viewModelScope, started, emptyList())
     val dueCount = repo.observeReminders(bookId)
-        .map { list -> list.count { !it.dueDate.isAfter(LocalDate.now()) } }
+        .map { list -> list.count { it.needsAttention(LocalDate.now()) } }
         .stateIn(viewModelScope, started, 0)
 
     init {
@@ -152,7 +152,7 @@ fun HomeScreen(bookId: String, nav: HomeNav) {
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("All books") }, onClick = { menuOpen = false; vm.switchBook() })
                             DropdownMenuItem(text = { Text("Balances & settle up") }, onClick = { menuOpen = false; nav.openBalances() })
-                            DropdownMenuItem(text = { Text("Payment reminders") }, onClick = { menuOpen = false; nav.openAlerts() })
+                            DropdownMenuItem(text = { Text("Reminders · payments & expiry dates") }, onClick = { menuOpen = false; nav.openAlerts() })
                             DropdownMenuItem(text = { Text("Admin · categories, members & backup") }, onClick = { menuOpen = false; nav.openAdmin() })
                             DropdownMenuItem(
                                 text = { Text("Export to CSV (Excel)") },
@@ -170,7 +170,7 @@ fun HomeScreen(bookId: String, nav: HomeNav) {
                 actions = {
                     SquareIconButton(onClick = nav.openAlerts) {
                         BadgedBox(badge = { if (dueCount > 0) Badge { Text("$dueCount") } }) {
-                            Icon(Icons.Outlined.Notifications, contentDescription = "Payment alerts")
+                            Icon(Icons.Outlined.Notifications, contentDescription = "Reminders")
                         }
                     }
                 },
