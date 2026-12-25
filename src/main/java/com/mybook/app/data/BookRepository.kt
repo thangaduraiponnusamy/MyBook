@@ -474,7 +474,8 @@ class BookRepository(
         val done = CompletableDeferred<Exception?>()
         addOnCompleteListener { task -> if (!done.complete(task.exception)) task.exception?.let(cloud::report) }
         val outcome = withTimeoutOrNull(WRITE_WAIT_MS) { done.await() ?: NO_ERROR }
-        if (outcome == null && done.cancel()) return
+        // Still pending: mark it done here, so a later failure goes to cloud.report instead.
+        if (outcome == null && done.complete(null)) return
         val error = if (outcome == null) done.await() else outcome.takeIf { it !== NO_ERROR }
         if (error != null) throw friendlyError(error)
     }

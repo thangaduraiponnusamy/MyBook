@@ -9,6 +9,7 @@ const MASTER_PW = 'master-web-123';
 const PHONE = '9123456780';
 let browser;
 let page;
+const logs = [];
 
 before(async () => {
   // Master account (the real project gets it once in the Firebase console).
@@ -21,6 +22,8 @@ before(async () => {
   browser = await chromium.launch();
   page = await browser.newPage();
   page.on('dialog', (d) => d.accept());
+  page.on('console', (m) => logs.push(`${m.type()}: ${m.text()}`));
+  page.on('requestfailed', (r) => logs.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));
   page.on('pageerror', (e) => assert.fail(`page error: ${e.message}`));
 });
 
@@ -45,7 +48,10 @@ async function forcedPasswordChange(current, next) {
 
 test('master and user flow in the browser', async () => {
   await signIn('admin2', 'wrong-password');
-  await assert.doesNotReject(toast().getByText('Wrong login or password').waitFor());
+  // On failure, show what the browser saw (toast text, console, failed requests).
+  await toast().getByText('Wrong login or password').waitFor().catch(async (e) => {
+    throw new Error(`${e.message}\ntoast: ${await toast().textContent()}\n${logs.join('\n')}`);
+  });
 
   await signIn('admin2', MASTER_PW);
   await forcedPasswordChange(MASTER_PW, 'master-web-456');
