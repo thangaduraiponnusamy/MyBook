@@ -1,7 +1,8 @@
-# MyBook – shared expense tracker (Android)
+# MyBook – shared expense tracker (Android + web)
 
 Kotlin + Jetpack Compose app for tracking household, flatmate and trip expenses in **₹ INR**.
-Data lives on the phone (Room database), with optional **Google Drive backup** (like WhatsApp).
+The Android app and the web app use the **same Firebase database** (free Spark plan): same logins, books and entries.
+The phone keeps an offline copy; changes sync when it is online again.
 
 - Package: `com.mybook.app` · minSdk 26 · targetSdk 35
 - Repo: https://github.com/thangaduraiponnusamy/app (APK built by GitHub Actions)
@@ -10,9 +11,11 @@ Data lives on the phone (Room database), with optional **Google Drive backup** (
 
 ## Features
 
-### Books & members
-- **Books** = separate ledgers (e.g. Home, Flatmates, Goa trip). Each has its own members (plain names, e.g. "Durai, Thanga").
-- **Rename book**: ✏️ on each book in the list, or ☰ menu → Rename book (names must be unique).
+### Login, books & people
+- **Sign in** with email, mobile number or `admin2` (same accounts as the web app, see [Login](#login) and [Roles](#roles)).
+- **Books** = separate ledgers (e.g. Home, Flatmates, Goa trip). Only the master (`admin2`) creates, renames and deletes books.
+- **People** = names used to split costs (e.g. "Durai, Thanga"); they need no login.
+- **Logins with access**: book admins add logins (Admin page) as Admin or User.
 - **Delete book** requires typing the exact book name (two-step confirmation so nothing is deleted by mistake).
 
 ### Home (Dashboard)
@@ -34,7 +37,8 @@ Data lives on the phone (Room database), with optional **Google Drive backup** (
 - Expense: amount (₹), title, date, category chips (with **"+ New"** to create a category inline), paid by.
 - Income: amount, date, category (Salary, Business…, also editable / "+ New"), received by. No separate source/title field: the entry is named after its category.
 - **Split is optional**: "Split with others" switch (off by default = payer's own expense). When on, choose who shares it equally.
-- Optional receipt photo (expenses only).
+- Optional receipt photo (expenses only). The photo stays on the phone that added it (file storage is not free on Firebase).
+- Book users edit and delete only their own entries; admins all entries.
 
 ### Reminders (bell icon)
 | Type | Examples | Button |
@@ -47,11 +51,11 @@ Data lives on the phone (Room database), with optional **Google Drive backup** (
 - **Phone notification** once a day for every reminder that needs attention (Android 13+ asks for permission when you open Reminders).
 - Renewal types are editable in Admin ("Renewal / expiry types"). Note field: never store card numbers, PIN or CVV.
 
-### Admin page (☰ menu → Admin)
-- **Google Drive backup** (see below).
-- **Reminders**: default "remind days before" for new reminders (7) and daily notification hour (9).
+### Admin page (☰ menu → Admin, book admins only)
+- **Logins with access**: add a login (creates the account with a temporary password if needed), switch Admin / User, remove.
+- **Reminders**: default "remind days before" for new reminders (7, saved for the book) and daily notification hour (9, this phone).
 - Add / edit / delete **expense, income and renewal / expiry categories** (name, emoji, colour). Used categories can't be deleted.
-- Add / remove **members** (members with entries can't be removed).
+- Add / remove **people for splitting costs** (people with entries can't be removed).
 
 ### Balances & settle up (☰ menu)
 - Who owes whom across all split expenses, with suggested payments and "Mark paid" settlements.
@@ -61,18 +65,13 @@ Data lives on the phone (Room database), with optional **Google Drive backup** (
 
 ---
 
-## Backup to Google Drive (like WhatsApp, no setup needed)
+## Old phone data (before Firebase)
 
-- Admin → **Choose backup location** → Android's "Save to" screen opens → pick **Google Drive** (or any folder) → choose account and folder → Save. MyBook creates `MyBook-backup.zip` (database + receipts) there and keeps write access.
-- **Back up automatically**: Off / 15 min / Hourly / Daily / Weekly / Monthly (always visible; WorkManager, needs network). **Back up now** and **Change location** buttons, last backup time.
-- **Restore from backup file** (Admin) → file picker → open Google Drive → pick `MyBook-backup.zip` → confirm → app restarts with the backup.
-- **After reinstall**:
-  - Android Auto Backup (`allowBackup`) may restore everything automatically.
-  - If the app starts empty, MyBook asks once: **"Restore from Google Drive"** (opens the file picker) or **"Skip, start fresh"**.
-- No Google sign-in, OAuth or Google Cloud project is needed: the Drive app handles the account through Android's Storage Access Framework (persisted URI permission).
-- The device-only file `mybook_device.xml` (the "already asked about restore" flag) is excluded from Android backup via `res/xml/backup_rules.xml` and `data_extraction_rules.xml`.
-- Restored zip entries are validated (only `db/mybook.db` and `receipts/<file>`), which blocks zip-slip.
-- History: a Google-account (Drive API, `drive.appdata`) version was tried first, but it needs a Google Cloud OAuth client and a fixed signing key. It was replaced by this file-based approach.
+Earlier versions kept data only on the phone, with a Google Drive backup file. The Drive backup is gone: Firebase now keeps the data.
+
+- Sign in as `admin2`. The book list shows an **Old phone data** card → **Upload to cloud**. Running it twice does not create duplicates.
+- Old backup on Drive: same card → **Open old backup file** → pick `MyBook-backup.zip` → then **Upload to cloud**.
+- A book whose name already exists in the cloud is uploaded as "<name> (phone)".
 
 ---
 
@@ -113,12 +112,12 @@ The workflow `.github/workflows/build-apk.yml` runs on every push to `main` and 
 ## Web app (Firebase) – `web/`
 
 Browser version with logins and shared books. Data is stored in **Cloud Firestore**, one document per book with its own `categories`, `entries` and `reminders`. Books are fully separate.
-The Android app still keeps its own data on the phone (syncing it with the web app is a later step).
+The Android app uses the same database and the same logins.
 
 ### Login
 | Login with | Example | Notes |
 |---|---|---|
-| Email | `ravi@gmail.com` | "Send reset email" works |
+| Email | `thanga@gmail.com` | "Send reset email" works |
 | Mobile number | `9876543210` | 10 digits = +91. No SMS; password only |
 | `admin2` | `admin2` | Master user |
 
@@ -146,6 +145,38 @@ The rules are enforced on the server in `web/firestore.rules`, not only in the U
    - Secret `FIREBASE_SERVICE_ACCOUNT` = content of the JSON file
    - Variable `FIREBASE_PROJECT_ID` = your project id
 7. Push to `main` (or **Actions → Deploy web app → Run workflow**). The app is at `https://<project-id>.web.app`.
+8. **Android app**: Project settings → **Add app → Android**, package `com.mybook.app` (skip the `google-services.json` download). Then add these GitHub **variables** (not secrets; the values are not secret, the rules protect the data):
+
+   | Variable | Where to find it |
+   |---|---|
+   | `FIREBASE_PROJECT_ID` | Project settings → Project ID (already set in step 6) |
+   | `FIREBASE_API_KEY` | Project settings → Web API key |
+   | `FIREBASE_APP_ID` | Project settings → Your apps → Android app → App ID (`1:...:android:...`) |
+
+   The next APK build connects to Firebase. Without them the app shows "Firebase is not set up".
+
+All of this is free (Spark plan). Not used because they need the paid Blaze plan: file storage (receipt photos) and SMS login.
+
+---
+
+## Tests
+
+All tests use the free local **Firebase emulators** (project `demo-mybook`), never the real database. GitHub Actions runs them on every push (`.github/workflows/test.yml`):
+
+| Test | What it checks |
+|---|---|
+| `web/test/rules.test.mjs` | Firestore rules: master / admin / user / outsider, disabled users, entry and reminder checks |
+| `web/test/web.test.mjs` | Web app in Chrome: login, forced password change, book, people, new login, entries, user rights |
+| `src/test/.../CloudModelTest.kt` | Login names, Firestore field mapping, balances |
+| `src/androidTest/.../CloudFlowTest.kt` | Android app on an emulator against Firebase: master and user flow, rules, wrong password |
+
+Run the web tests on a PC (bash, needs Node 22 and Java 21):
+```bash
+cd web
+npm install
+npx playwright install chromium
+npm test
+```
 
 Deploy from a PC instead (bash):
 ```bash
@@ -160,28 +191,31 @@ npx firebase-tools deploy --only hosting,firestore:rules --project <project-id>
 
 ```
 src/main/java/com/mybook/app/
-  MyBookApp.kt              App + AppContainer (manual DI: prefs, repository, backupManager)
-  MainActivity.kt           Edge-to-edge, light system bars
+  MyBookApp.kt              App + AppContainer (manual DI: cloud, auth, repository, uploader)
+  MainActivity.kt           Edge-to-edge, light system bars, shows sync errors
   data/
-    Entities.kt             Book, Member, Category (EXPENSE/INCOME/REMINDER), Expense (type EXPENSE/SETTLEMENT/INCOME), Reminder
-    Daos.kt, MyBookDatabase.kt   Room v5 (2→4, 3→4, 4→5 migrated; 4→5 adds remindDaysBefore/note + renewal types)
+    CloudAuth.kt            Firebase connection (config from BuildConfig), sign-in, password change, new accounts
+    CloudModel.kt           Login names, roles, Firestore document <-> app model
+    BookRepository.kt       All data operations on Firestore (books, logins, people, categories, entries, reminders, CSV)
+    Entities.kt             Book, Member (person), Category, Expense (EXPENSE/SETTLEMENT/INCOME), Reminder
+    Daos.kt, MyBookDatabase.kt   Old on-phone Room database (v6), only read for the upload
+    LocalUploader.kt        One-time upload of old phone data (master)
     ReminderNotifier.kt     Daily WorkManager job + phone notifications for reminders that need attention
-    BookRepository.kt       All data operations (books, members, categories, entries, reminders, CSV)
-    Prefs.kt                Active book, backup location (URI + name)/frequency/last time, device-only restore flag
-    backup/BackupManager.kt Zip backup to a user-chosen document URI (SAF), restore from a picked file, WorkManager schedule, BackupWorker
+    Prefs.kt                Active book, notification hour, uploaded books (this phone)
+    backup/BackupManager.kt Opens an old backup zip so it can be uploaded
   domain/
     Domain.kt               Money (INR, en-IN format, compact ₹3.2k/₹1.2L), DefaultCategories, Period, Balances, Reports, CsvExporter
   ui/
-    MyBookRoot.kt           RestoreGate → Books list or per-book NavHost
+    MyBookRoot.kt           AuthGate (login / forced password change) → Books list or per-book NavHost
+    auth/                   Login and change password screens
     theme/Theme.kt          Light lavender (#F7F5FF), violet→pink gradient, white cards
     common/                 ScreenHeader, SquareIconButton, PeriodBar/Pills + PeriodPickerDialog, CategoryBadge, TransactionRow, CategoryDialog
-    books/                  Book list + create/rename dialogs
+    books/                  Book list, account menu, create/rename dialogs, old phone data upload
     home/                   HomeScreen (menu, bell, tabs), DashboardTab (balance card, donut), CategoriesTab, IncomeTab, ReportsTab
     expenses/               EntryEditScreen (add/edit, optional split, inline category), CategoryEntriesScreen
     alerts/                 Reminders (payments + renewals / expiry)
     balances/               Balances & settle up
-    admin/                  Admin (backup, categories, members)
-    backup/                 BackupSection (Admin), RestoreGate (startup restore prompt)
+    admin/                  Admin (logins, reminders, people, categories)
 ```
 
 ### Navigation routes (per book)
@@ -192,6 +226,6 @@ src/main/java/com/mybook/app/
 ## Limitations / ideas for next steps
 - Notifications run once a day at the set hour (Android may delay them a little in battery saver).
 - Bank SMS reading was tried and removed: Play Protect blocks sideloaded apps that request SMS permissions.
-- No multi-phone live sharing (each phone has its own data; Drive backup is per Google account).
-- Database migrations: 2→4, 3→4 and 4→5 are migrated; other schema changes reset data (POC).
+- Receipt photos are not shared (stay on the phone that added them).
+- Google Play publishing is on hold (one-time 25 USD fee); the APK is installed from GitHub Releases.
 - Split is equal shares only (no custom amounts or percentages yet).

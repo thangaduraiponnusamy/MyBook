@@ -151,7 +151,8 @@ object Balances {
             balances[memberId] = (balances[memberId] ?: 0L) + amount
         }
         for (expense in expenses) {
-            if (expense.type == ExpenseType.INCOME) continue
+            // Entries without a payer (e.g. added on the web before people were set) can't be split.
+            if (expense.type == ExpenseType.INCOME || expense.paidBy.isBlank()) continue
             val people = expense.splitWith.ifEmpty { listOf(expense.paidBy) }.sorted()
             add(expense.paidBy, expense.amountMinor)
             val share = expense.amountMinor / people.size

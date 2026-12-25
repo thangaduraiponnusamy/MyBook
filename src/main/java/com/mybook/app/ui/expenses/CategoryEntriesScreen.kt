@@ -53,7 +53,7 @@ class CategoryEntriesViewModel(bookId: String, container: AppContainer) : ViewMo
     private val started = SharingStarted.WhileSubscribed(5_000)
 
     val entries = repo.observeExpenses(bookId).stateIn(viewModelScope, started, emptyList())
-    val categories = repo.observeCategories().stateIn(viewModelScope, started, emptyList())
+    val categories = repo.observeCategories(bookId).stateIn(viewModelScope, started, emptyList())
     val members = repo.observeMembers(bookId).stateIn(viewModelScope, started, emptyList())
 }
 

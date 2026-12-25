@@ -42,7 +42,14 @@ jobs:
           AURUM_KEYSTORE_PASSWORD: ${{ secrets.AURUM_KEYSTORE_PASSWORD }}
           AURUM_KEY_ALIAS: ${{ secrets.AURUM_KEY_ALIAS }}
           AURUM_KEY_PASSWORD: ${{ secrets.AURUM_KEY_PASSWORD }}
+          # Firebase web config values (not secret); without them the app shows "not set up".
+          FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
         run: |
+          if [ -z "$FIREBASE_PROJECT_ID" ]; then
+            echo "::warning::FIREBASE_* variables not set - the app will show 'Firebase is not set up'."
+          fi
           if [ "$BUILD_TYPE" = "release" ]; then task=assembleRelease; else task=assembleDebug; fi
           gradle "$task" --no-daemon --stacktrace
 

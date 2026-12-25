@@ -43,8 +43,10 @@ fun CategoriesTab(
     onPeriod: (Period) -> Unit,
     onAnchor: (LocalDate) -> Unit,
     onOpenCategory: (String) -> Unit,
-    onOpenAdmin: () -> Unit,
+    /** Null for book users (only admins edit categories). */
+    onOpenAdmin: (() -> Unit)?,
 ) {
+    val editAction = if (onOpenAdmin != null) "Edit" else null
     val inRange = remember(entries, period, anchor) {
         val range = period.range(anchor)
         entries.filter { it.date in range }
@@ -64,7 +66,7 @@ fun CategoriesTab(
                 onClick = { onOpenCategory("all") },
             )
         }
-        item { SectionHeader("Expense categories", action = "Edit", onAction = onOpenAdmin) }
+        item { SectionHeader("Expense categories", action = editAction, onAction = { onOpenAdmin?.invoke() }) }
         items(categories.filter { it.kind == CategoryKind.EXPENSE }, key = { it.id }) { category ->
             val items = byCategory[category.id].orEmpty()
             CategoryTile(
@@ -76,7 +78,7 @@ fun CategoriesTab(
                 onClick = { onOpenCategory(category.id) },
             )
         }
-        item { SectionHeader("Income categories", action = "Edit", onAction = onOpenAdmin) }
+        item { SectionHeader("Income categories", action = editAction, onAction = { onOpenAdmin?.invoke() }) }
         items(categories.filter { it.kind == CategoryKind.INCOME }, key = { it.id }) { category ->
             val items = byCategory[category.id].orEmpty()
             CategoryTile(

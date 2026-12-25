@@ -40,7 +40,7 @@ data class MemberEntity(
     val name: String,
 )
 
-/** Shared by all books and editable from the admin page. */
+/** Book categories, editable by book admins. */
 @Entity(tableName = "categories")
 data class CategoryEntity(
     @PrimaryKey val id: String,
@@ -66,6 +66,8 @@ data class ExpenseEntity(
     val receiptPath: String?,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Firebase uid of the login that added the entry; empty for a new entry. */
+    @ColumnInfo(defaultValue = "''") val createdBy: String = "",
 )
 
 /**

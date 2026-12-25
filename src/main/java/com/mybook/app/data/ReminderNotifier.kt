@@ -19,12 +19,15 @@ import androidx.work.WorkerParameters
 import com.mybook.app.MyBookApp
 import com.mybook.app.R
 import com.mybook.app.domain.Money
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Posts one phone notification per reminder that needs attention, once a day at the admin-set hour. */
 class ReminderNotifier(private val context: Context, private val prefs: Prefs) {
@@ -45,28 +48,30 @@ class ReminderNotifier(private val context: Context, private val prefs: Prefs) {
     suspend fun notifyDue(repository: BookRepository) {
         if (!canNotify()) return
         val today = LocalDate.now()
-        val due = repository.listAllReminders().filter { it.needsAttention(today) }
-        if (due.isEmpty()) return
-        createChannel()
-        val books = repository.bookNames()
-        val categories = repository.listCategories().associateBy { it.id }
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
             PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
         val manager = NotificationManagerCompat.from(context)
-        due.forEach { reminder ->
-            val category = categories[reminder.categoryId]
-            val renewal = category?.kind == CategoryKind.REMINDER
-            val amount = if (reminder.amountMinor > 0) " · ${Money.format(reminder.amountMinor)}" else ""
-            val text = "${dueText(reminder.dueDate, today, renewal)}$amount · ${books[reminder.bookId].orEmpty()}"
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle("${category?.emoji.orEmpty()} ${reminder.title}".trim())
-                .setContentText(text)
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .build()
-            if (canNotify()) manager.notify(reminder.id.hashCode(), notification)
+        repository.listMyBooks().forEach { cloudBook ->
+            val book = cloudBook.book
+            val due = repository.listReminders(book.id).filter { it.needsAttention(today) }
+            if (due.isEmpty()) return@forEach
+            createChannel()
+            val categories = repository.listCategories(book.id).associateBy { it.id }
+            due.forEach { reminder ->
+                val category = categories[reminder.categoryId]
+                val renewal = category?.kind == CategoryKind.REMINDER
+                val amount = if (reminder.amountMinor > 0) " · ${Money.format(reminder.amountMinor)}" else ""
+                val text = "${dueText(reminder.dueDate, today, renewal)}$amount · ${book.name}"
+                val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                    .setContentTitle("${category?.emoji.orEmpty()} ${reminder.title}".trim())
+                    .setContentText(text)
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                if (canNotify()) manager.notify(reminder.id.hashCode(), notification)
+            }
         }
     }
 
@@ -104,7 +109,16 @@ class ReminderNotifier(private val context: Context, private val prefs: Prefs) {
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as MyBookApp).container
-        container.reminderNotifier.notifyDue(container.repository)
-        return Result.success()
+        // Wait until the saved sign-in is loaded; nothing to do when signed out or Firebase is not set up.
+        val session = withTimeoutOrNull(30_000) { container.auth.session.first { it !is Session.Loading } }
+        if (session !is Session.Ready) return Result.success()
+        return try {
+            container.reminderNotifier.notifyDue(container.repository)
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (runAttemptCount < 3) Result.retry() else Result.failure()
+        }
     }
 }

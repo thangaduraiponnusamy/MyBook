@@ -1,5 +1,9 @@
 package com.mybook.app.ui.books
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,9 +24,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,23 +56,57 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.mybook.app.AppContainer
 import com.mybook.app.R
 import com.mybook.app.data.BookEntity
-import com.mybook.app.data.BookRepository
-import com.mybook.app.data.Prefs
+import com.mybook.app.data.BookRole
+import com.mybook.app.data.LocalUploader
+import com.mybook.app.data.Login
 import com.mybook.app.domain.MAX_NAME
+import com.mybook.app.ui.auth.AuthViewModel
+import com.mybook.app.ui.auth.ChangePasswordScreen
 import com.mybook.app.ui.common.ActionViewModel
 import com.mybook.app.ui.common.Hint
 import com.mybook.app.ui.common.MessageEffect
 import com.mybook.app.ui.common.ScreenHeader
 import com.mybook.app.ui.common.SectionHeader
+import com.mybook.app.ui.common.SquareIconButton
 import com.mybook.app.ui.common.appViewModel
 import com.mybook.app.ui.theme.BrandGradient
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
-class BooksViewModel(private val repo: BookRepository, private val prefs: Prefs) : ActionViewModel() {
-    val books = repo.observeBooks().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+data class BookItem(val book: BookEntity, val role: BookRole)
+
+class BooksViewModel(container: AppContainer) : ActionViewModel() {
+    private val repo = container.repository
+    private val prefs = container.prefs
+    private val uploader = container.uploader
+    private val backup = container.backupManager
+    val auth = container.auth
+
+    val books = repo.observeCloudBooks()
+        .map { list -> list.map { BookItem(it.book, repo.roleOf(it)) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val isMaster: Boolean get() = repo.isMaster
+    val userName: String get() = auth.ready?.let { "${it.profile.name} · ${Login.display(it.user.email.orEmpty())}" }.orEmpty()
+
+    /** Old phone data (before Firebase) that is not uploaded yet. */
+    var localBooks by mutableStateOf<List<LocalUploader.LocalBook>>(emptyList())
+        private set
+
+    init {
+        refreshLocal()
+    }
+
+    private fun refreshLocal() {
+        viewModelScope.launch {
+            localBooks = runCatching { uploader.localBooks().filterNot { it.uploaded } }.getOrDefault(emptyList())
+        }
+    }
 
     fun open(id: String) = prefs.setActiveBook(id)
 
@@ -82,35 +125,71 @@ class BooksViewModel(private val repo: BookRepository, private val prefs: Prefs)
         repo.renameBook(book.id, name)
         message = "Renamed to ${name.trim()}"
     }
+
+    fun upload() = action {
+        val count = uploader.uploadAll()
+        refreshLocal()
+        message = "$count book(s) uploaded to the cloud"
+    }
+
+    /** Reads an old MyBook-backup.zip into the phone, then the app restarts and offers the upload. */
+    fun restoreOldBackup(uri: Uri) = action {
+        backup.restore(uri)
+        backup.restartApp()
+    }
+
+    fun signOut() = auth.signOut()
 }
 
 @Composable
 fun BooksScreen() {
-    val vm = appViewModel { BooksViewModel(it.repository, it.prefs) }
+    val vm = appViewModel { BooksViewModel(it) }
     val books by vm.books.collectAsStateWithLifecycle()
     var showCreate by rememberSaveable { mutableStateOf(false) }
+    var changingPassword by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<BookEntity?>(null) }
     val snackbar = remember { SnackbarHostState() }
     MessageEffect(vm, snackbar)
 
+    if (changingPassword) {
+        val authVm = appViewModel { AuthViewModel(it) }
+        BackHandler { changingPassword = false }
+        ChangePasswordScreen(authVm, forced = false, onDone = { changingPassword = false })
+        return
+    }
+
     Scaffold(
-        topBar = { ScreenHeader(title = "MyBook", subtitle = "Split, track & settle together") },
+        topBar = {
+            ScreenHeader(title = "MyBook", subtitle = vm.userName) {
+                AccountMenu(onChangePassword = { changingPassword = true }, onSignOut = vm::signOut)
+            }
+        },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showCreate = true },
-                shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary,
-            ) { Icon(Icons.Filled.Add, contentDescription = "New book", tint = Color.White) }
+            if (vm.isMaster) {
+                FloatingActionButton(
+                    onClick = { showCreate = true },
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ) { Icon(Icons.Filled.Add, contentDescription = "New book", tint = Color.White) }
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
             item { Hero() }
+            if (vm.isMaster) item { PhoneDataCard(vm) }
             item { SectionHeader("Your books") }
             if (books.isEmpty()) {
-                item { Hint("No books yet. Tap + to create one for your home, flatmates or next trip.") }
+                item {
+                    Hint(
+                        if (vm.isMaster) "No books yet. Tap + to create one for your home, flatmates or next trip."
+                        else "No books yet. Ask the master (admin2) or a book admin to add you to a book.",
+                    )
+                }
             }
-            items(books, key = { it.id }) { book -> BookRow(book, onRename = { renaming = book }) { vm.open(book.id) } }
+            items(books, key = { it.book.id }) { item ->
+                BookRow(item, canRename = vm.isMaster, onRename = { renaming = item.book }) { vm.open(item.book.id) }
+            }
         }
     }
 
@@ -162,7 +241,57 @@ private fun Hero() {
 }
 
 @Composable
-private fun BookRow(book: BookEntity, onRename: () -> Unit, onClick: () -> Unit) {
+private fun AccountMenu(onChangePassword: () -> Unit, onSignOut: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SquareIconButton(onClick = { open = true }) { Icon(Icons.Filled.AccountCircle, contentDescription = "Account") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Change password") }, onClick = { open = false; onChangePassword() })
+            DropdownMenuItem(text = { Text("Sign out") }, onClick = { open = false; onSignOut() })
+        }
+    }
+}
+
+/** Master only: move data saved on this phone by the old app version into the cloud. */
+@Composable
+private fun PhoneDataCard(vm: BooksViewModel) {
+    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.restoreOldBackup(uri)
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Old phone data", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (vm.localBooks.isEmpty()) {
+            Text(
+                "Nothing to upload. Have an old MyBook-backup.zip? Open it here, then upload it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                vm.localBooks.joinToString { "${it.book.name} (${it.entries} entries)" } + " saved only on this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = vm::upload, enabled = !vm.busy) { Text(if (vm.busy) "Uploading…" else "Upload to cloud") }
+        }
+        TextButton(
+            onClick = { openFile.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) },
+            enabled = !vm.busy,
+        ) { Text("Open old backup file") }
+    }
+}
+
+@Composable
+private fun BookRow(item: BookItem, canRename: Boolean, onRename: () -> Unit, onClick: () -> Unit) {
+    val book = item.book
     Row(
         Modifier
             .fillMaxWidth()
@@ -170,16 +299,24 @@ private fun BookRow(book: BookEntity, onRename: () -> Unit, onClick: () -> Unit)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(44.dp).background(BrandGradient, CircleShape), contentAlignment = Alignment.Center) {
             Text(book.name.take(1).uppercase(), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.width(16.dp))
-        Text(book.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        IconButton(onClick = onRename) {
-            Icon(Icons.Filled.Edit, contentDescription = "Rename ${book.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(book.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (item.role.label.isNotEmpty()) {
+                Text(item.role.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (canRename) {
+            IconButton(onClick = onRename) {
+                Icon(Icons.Filled.Edit, contentDescription = "Rename ${book.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

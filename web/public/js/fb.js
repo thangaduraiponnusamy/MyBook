@@ -3,10 +3,11 @@ import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/11.
 import {
   getAuth, initializeAuth, inMemoryPersistence, onAuthStateChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, updatePassword, reauthenticateWithCredential, EmailAuthProvider, sendPasswordResetEmail,
+  connectAuthEmulator,
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, orderBy, limit,
-  writeBatch, serverTimestamp,
+  writeBatch, serverTimestamp, connectFirestoreEmulator,
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
 import { defaultCategories } from './defaults.js';
 
@@ -16,13 +17,28 @@ const PHONE_DOMAIN = 'phone.mybook.local';
 
 let config, app, auth, db;
 
+// Local tests: a page on localhost/127.0.0.1 talks to the Firebase emulators (project demo-mybook), never the cloud.
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+const EMULATOR_CONFIG = { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-mybook' };
+
+function connect(authInstance, dbInstance) {
+  if (!LOCAL) return;
+  connectAuthEmulator(authInstance, `http://${location.hostname}:9099`, { disableWarnings: true });
+  connectFirestoreEmulator(dbInstance, location.hostname, 8080);
+}
+
 export async function init(onUser) {
-  const res = await fetch('/__/firebase/init.json');
-  if (!res.ok) throw new Error('Firebase config not found. Open the app from Firebase Hosting.');
-  config = await res.json();
+  if (LOCAL) {
+    config = EMULATOR_CONFIG;
+  } else {
+    const res = await fetch('/__/firebase/init.json');
+    if (!res.ok) throw new Error('Firebase config not found. Open the app from Firebase Hosting.');
+    config = await res.json();
+  }
   app = initializeApp(config);
   auth = getAuth(app);
   db = getFirestore(app);
+  connect(auth, db);
   onAuthStateChanged(auth, onUser);
 }
 
@@ -108,8 +124,9 @@ export function createAccount(login, name, tempPassword) {
     const second = initializeApp(config, `create-${Date.now()}`);
     try {
       const secondAuth = initializeAuth(second, { persistence: inMemoryPersistence });
-      const { user } = await createUserWithEmailAndPassword(secondAuth, email, tempPassword);
       const secondDb = getFirestore(second);
+      connect(secondAuth, secondDb);
+      const { user } = await createUserWithEmailAndPassword(secondAuth, email, tempPassword);
       const cleanName = String(name || '').trim().slice(0, 60) || emailToLogin(email);
       await setDoc(doc(secondDb, 'users', user.uid), {
         login: email, name: cleanName, mustChangePassword: true, disabled: false, createdAt: serverTimestamp(),
@@ -157,9 +174,10 @@ export function createBook(name, firstAdmin) {
     const ref = doc(collection(db, 'books'));
     const members = {};
     if (firstAdmin) members[firstAdmin.uid] = { role: 'admin', name: firstAdmin.name, login: emailToLogin(firstAdmin.email) };
+    const people = firstAdmin ? [{ id: crypto.randomUUID(), name: firstAdmin.name }] : [];
     const batch = writeBatch(db);
     batch.set(ref, {
-      name, members, memberIds: Object.keys(members), settings: { reminderDaysBefore: 7 }, createdAt: serverTimestamp(),
+      name, members, memberIds: Object.keys(members), people, settings: { reminderDaysBefore: 7 }, createdAt: serverTimestamp(),
     });
     defaultCategories().forEach((c) => batch.set(doc(collection(db, 'books', ref.id, 'categories')), c));
     await batch.commit();
@@ -170,6 +188,18 @@ export function createBook(name, firstAdmin) {
 export const renameBook = (id, name) => run(() => updateDoc(doc(db, 'books', id), { name }));
 export const saveSettings = (id, settings) => run(() => updateDoc(doc(db, 'books', id), { settings }));
 export const saveMembers = (id, members) => run(() => updateDoc(doc(db, 'books', id), { members, memberIds: Object.keys(members) }));
+export const savePeople = (id, people) => run(() => updateDoc(doc(db, 'books', id), { people }));
+
+/** True when a person (split name) is used by any entry of the book. */
+export function personUsed(bookId, personId) {
+  return run(async () => {
+    const entries = collection(db, 'books', bookId, 'entries');
+    for (const q of [where('paidBy', '==', personId), where('splitWith', 'array-contains', personId)]) {
+      if (!(await getDocs(query(entries, q, limit(1)))).empty) return true;
+    }
+    return false;
+  });
+}
 
 /** Deletes all sub-collections in batches, then the book (master only). */
 export function deleteBook(id) {

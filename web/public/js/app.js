@@ -238,6 +238,10 @@ async function entriesTab(ctx) {
   const title = h('input', { maxlength: '120', required: true, placeholder: 'What was it?' });
   const date = h('input', { type: 'date', value: today(), required: true });
   const note = h('input', { maxlength: '500', placeholder: 'Optional' });
+  // People = names used to split costs (same list as the Android app). New expenses are split equally.
+  const people = ctx.book.people || [];
+  const personName = Object.fromEntries(people.map((p) => [p.id, p.name]));
+  const paidBy = h('select', {}, people.map((p) => h('option', { value: p.id }, p.name)));
   const save = h('button', { type: 'submit' }, 'Add');
   const cancel = h('button', { type: 'button', class: 'secondary', style: 'display:none', onclick: () => reset() }, 'Cancel');
   const reset = () => {
@@ -254,33 +258,42 @@ async function entriesTab(ctx) {
           title: title.value.trim(), date: date.value, note: note.value.trim(),
         };
         if (!data.title) throw new Error('Enter a title');
-        if (!editing) data.createdByName = state.profile.name;
+        if (people.length) data.paidBy = paidBy.value;
+        if (!editing) {
+          data.createdByName = state.profile.name;
+          if (people.length) data.splitWith = data.type === 'EXPENSE' ? people.map((p) => p.id) : [];
+        }
         await fb.saveEntry(ctx.id, editing, data);
       }, editing ? 'Entry updated' : 'Entry added');
     },
   }, field('Type', type), field('Category', cat), field('Amount (₹)', amount), field('Title', title, true),
-  field('Date', date), field('Note', note, true), save, cancel);
+  field('Date', date), people.length > 0 && field('Paid / received by', paidBy), field('Note', note, true), save, cancel);
 
-  const canEdit = (e) => ctx.admin || e.createdBy === state.user.uid;
+  const canEdit = (e) => e.type !== 'SETTLEMENT' && (ctx.admin || e.createdBy === state.user.uid);
   const rows = entries.map((e) => {
     const c = ctx.catMap[e.categoryId];
+    const settlement = e.type === 'SETTLEMENT';
     const del = h('button', { class: 'link', onclick: () => confirm(`Delete "${e.title}"?`) && act(del, () => fb.deleteEntry(ctx.id, e.id), 'Entry deleted') }, 'Delete');
+    const by = settlement ? `${personName[e.paidBy] || '?'} paid ${personName[e.splitWith?.[0]] || '?'}`
+      : (personName[e.paidBy] || e.createdByName || '');
     return h('tr', {},
       h('td', {}, showDate(e.date)),
-      h('td', {}, c ? `${c.emoji} ${c.name}` : '-'),
+      h('td', {}, settlement ? '🤝 Settlement' : (c ? `${c.emoji} ${c.name}` : '-')),
       h('td', {}, e.title, e.note && h('div', { class: 'muted' }, e.note)),
-      h('td', { class: 'muted' }, e.createdByName || ''),
-      h('td', { class: `num ${e.type === 'INCOME' ? 'in' : 'out'}` }, `${e.type === 'INCOME' ? '+' : '-'} ${fmt(e.amount)}`),
-      h('td', { class: 'actions' }, canEdit(e) && [
+      h('td', { class: 'muted' }, by),
+      h('td', { class: `num ${e.type === 'INCOME' ? 'in' : (settlement ? '' : 'out')}` },
+        `${e.type === 'INCOME' ? '+' : (settlement ? '' : '-')} ${fmt(e.amount)}`),
+      h('td', { class: 'actions' }, canEdit(e) ? [
         h('button', {
           class: 'link',
           onclick: () => {
             editing = e.id; type.value = e.type; fillCats(e.categoryId); amount.value = toRupees(e.amount);
             title.value = e.title; date.value = e.date; note.value = e.note || '';
+            if (e.paidBy && personName[e.paidBy]) paidBy.value = e.paidBy;
             save.textContent = 'Update'; cancel.style.display = '';
             form.scrollIntoView({ behavior: 'smooth' }); title.focus();
           },
-        }, 'Edit'), del]));
+        }, 'Edit'), del] : (settlement && (ctx.admin || e.createdBy === state.user.uid) && del)));
   });
 
   return [
@@ -356,6 +369,8 @@ async function remindersTab(ctx) {
       onclick: () => confirm(`Record ${fmt(r.amount)} for "${r.title}" as paid today?`) && act(pay, () => fb.payReminder(ctx.id, r, {
         type: 'EXPENSE', title: r.title, amount: r.amount, categoryId: r.categoryId, date: today(),
         note: 'Paid from reminder', createdByName: state.profile.name,
+        // Same as Android: paid by (and charged to) the first person of the book.
+        ...(ctx.book.people?.length ? { paidBy: ctx.book.people[0].id, splitWith: [ctx.book.people[0].id] } : {}),
       }, nextDate(r.dueDate, r.repeat)), 'Marked as paid'),
     }, 'Mark paid');
     const action = renewal
@@ -438,11 +453,40 @@ async function membersTab(ctx) {
   }, h('h2', { style: 'width:100%' }, 'Add member'), field('Login', login, true), field('Role', role),
   field('Name', name), field('Temporary password', temp), btn);
 
+  // People: names used to split costs (e.g. flatmates without a login). Same list as the Android app.
+  const people = ctx.book.people || [];
+  const personName = h('input', { maxlength: '40', required: true, placeholder: 'e.g. Durai' });
+  const addPerson = h('button', { type: 'submit' }, 'Add person');
+  const peopleCard = h('form', {
+    class: 'card row',
+    onsubmit: (e) => {
+      e.preventDefault();
+      act(addPerson, async () => {
+        const clean = personName.value.trim().slice(0, 40);
+        if (!clean) throw new Error('Enter a name');
+        if (people.some((p) => p.name.toLowerCase() === clean.toLowerCase())) throw new Error(`${clean} is already in the list`);
+        await fb.savePeople(ctx.id, [...people, { id: crypto.randomUUID(), name: clean }]);
+      }, 'Person added');
+    },
+  }, h('h2', { style: 'width:100%' }, 'People for splitting costs'),
+  h('div', { style: 'width:100%' }, people.length ? people.map((p) => {
+    const rm = h('button', {
+      type: 'button', class: 'link',
+      onclick: () => confirm(`Remove ${p.name}?`) && act(rm, async () => {
+        if (await fb.personUsed(ctx.id, p.id)) throw new Error(`${p.name} has entries in this book and can't be removed`);
+        await fb.savePeople(ctx.id, people.filter((x) => x.id !== p.id));
+      }, 'Person removed'),
+    }, 'Remove');
+    return h('div', { class: 'row' }, h('span', {}, p.name), rm);
+  }) : h('p', { class: 'muted' }, 'No people yet.')),
+  field('Name', personName, true), addPerson);
+
   return [
     h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Admin: everything in this book, incl. members, categories and settings. User: add and update entries and reminders.'),
       rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Login', 'Role', ''].map((t) => h('th', {}, t)))), h('tbody', {}, rows))
         : h('p', { class: 'muted' }, 'No members yet.')),
     form,
+    peopleCard,
   ];
 }
 

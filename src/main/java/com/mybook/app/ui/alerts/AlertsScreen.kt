@@ -82,7 +82,9 @@ import com.mybook.app.ui.common.SectionHeader
 import com.mybook.app.ui.common.appViewModel
 import com.mybook.app.ui.common.display
 import com.mybook.app.ui.theme.ExpenseRed
+import com.mybook.app.data.CloudMapping
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.LocalDate
@@ -94,8 +96,10 @@ class AlertsViewModel(private val bookId: String, container: AppContainer) : Act
     private val started = SharingStarted.WhileSubscribed(5_000)
 
     val reminders = repo.observeReminders(bookId).stateIn(viewModelScope, started, emptyList())
-    val categories = repo.observeCategories().stateIn(viewModelScope, started, emptyList())
-    val defaultDaysBefore = container.prefs.reminderDaysBefore
+    val categories = repo.observeCategories(bookId).stateIn(viewModelScope, started, emptyList())
+    val defaultDaysBefore = repo.observeCloudBook(bookId)
+        .map { it?.reminderDaysBefore ?: CloudMapping.DEFAULT_DAYS_BEFORE }
+        .stateIn(viewModelScope, started, CloudMapping.DEFAULT_DAYS_BEFORE)
 
     fun save(existing: ReminderEntity?, form: ReminderForm) = action {
         require(form.title.isNotBlank()) { if (form.renewal) "Enter what expires" else "Enter what the payment is for" }

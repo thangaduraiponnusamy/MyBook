@@ -39,6 +39,11 @@ service cloud.firestore {
       return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
+    // people = names used to split expenses (Android "members"), separate from login members.
+    function validPeople(d) {
+      return !('people' in d) || (d.people is list && d.people.size() <= 100);
+    }
+
     match /users/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || isMaster());
       allow list: if isMaster();
@@ -74,13 +79,13 @@ service cloud.firestore {
       allow list: if isMaster() || (active() && request.auth.uid in resource.data.memberIds);
       allow create: if isMaster()
         && request.resource.data.memberIds.toSet() == request.resource.data.members.keys().toSet()
-        && validText(request.resource.data.name, 60);
+        && validText(request.resource.data.name, 60) && validPeople(request.resource.data);
       allow delete: if isMaster();
       allow update: if
         (isMaster() || (active() && resource.data.members[request.auth.uid].role == 'admin'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds', 'settings'])))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds', 'settings', 'people'])))
         && request.resource.data.memberIds.toSet() == request.resource.data.members.keys().toSet()
-        && validText(request.resource.data.name, 60);
+        && validText(request.resource.data.name, 60) && validPeople(request.resource.data);
 
       match /categories/{id} {
         allow read: if isMember(bookId);
@@ -90,9 +95,12 @@ service cloud.firestore {
       match /entries/{id} {
         function validEntry() {
           let d = request.resource.data;
-          return d.type in ['EXPENSE', 'INCOME'] && d.amount is int && d.amount > 0
+          return d.type in ['EXPENSE', 'INCOME', 'SETTLEMENT'] && d.amount is int && d.amount > 0
             && validText(d.title, 120) && validText(d.note, 500) && validDate(d.date)
-            && d.createdBy is string;
+            && d.createdBy is string
+            && (!('paidBy' in d) || validText(d.paidBy, 60))
+            && (!('splitWith' in d) || (d.splitWith is list && d.splitWith.size() <= 100))
+            && (!('receipt' in d) || d.receipt == null || validText(d.receipt, 100));
         }
         allow read: if isMember(bookId);
         allow create: if isMember(bookId) && validEntry() && request.resource.data.createdBy == request.auth.uid;

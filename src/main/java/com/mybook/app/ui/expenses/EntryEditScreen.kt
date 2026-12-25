@@ -96,10 +96,11 @@ class EntryEditViewModel(
     container: AppContainer,
 ) : ActionViewModel() {
     private val repo = container.repository
+    private val auth = container.auth
     private val started = SharingStarted.WhileSubscribed(5_000)
 
     val members = repo.observeMembers(bookId).stateIn(viewModelScope, started, emptyList())
-    val categories = repo.observeCategories().stateIn(viewModelScope, started, emptyList())
+    val categories = repo.observeCategories(bookId).stateIn(viewModelScope, started, emptyList())
 
     var type by mutableStateOf(if (kind == EntryKind.INCOME) ExpenseType.INCOME else ExpenseType.EXPENSE)
         private set
@@ -120,13 +121,21 @@ class EntryEditViewModel(
     var finished by mutableStateOf(false)
         private set
 
+    /** New entries, or admins, or the login that added the entry (same as the database rules). */
+    var canEdit by mutableStateOf(true)
+        private set
+    var isAdmin by mutableStateOf(false)
+        private set
+
     val categoryKind: CategoryKind get() = if (type == ExpenseType.INCOME) CategoryKind.INCOME else CategoryKind.EXPENSE
 
     init {
         viewModelScope.launch {
-            val entry = entryId?.let { repo.getExpense(it) }?.takeIf { it.bookId == bookId }
+            isAdmin = repo.roleOf(repo.getCloudBook(bookId)).isAdmin
+            val entry = entryId?.let { repo.getExpense(bookId, it) }
             if (entry != null) {
                 existing = entry
+                canEdit = isAdmin || entry.createdBy == auth.ready?.uid
                 type = entry.type
                 title = entry.title
                 amount = Money.toPlain(entry.amountMinor)
@@ -141,7 +150,7 @@ class EntryEditViewModel(
                 val ids = repo.listMembers(bookId).map { it.id }
                 paidBy = ids.firstOrNull().orEmpty()
                 splitWith = if (type == ExpenseType.INCOME) emptySet() else ids.toSet()
-                val ofKind = repo.listCategories().filter { it.kind == categoryKind }
+                val ofKind = repo.listCategories(bookId).filter { it.kind == categoryKind }
                 categoryId = (ofKind.firstOrNull { it.id == initialCategoryId } ?: ofKind.firstOrNull())?.id.orEmpty()
             }
             loaded = true
@@ -158,13 +167,13 @@ class EntryEditViewModel(
     }
 
     fun addCategory(name: String, emoji: String, color: Long) = action {
-        val created = repo.upsertCategory(null, categoryKind, name, emoji, color)
+        val created = repo.upsertCategory(bookId, null, categoryKind, name, emoji, color)
         categoryId = created.id
         message = "Added ${created.name}"
     }
 
     fun save() = action {
-        val categoryName = repo.listCategories().firstOrNull { it.id == categoryId }?.name
+        val categoryName = repo.listCategories(bookId).firstOrNull { it.id == categoryId }?.name
         // Income has no separate title: it is named after its category (e.g. Salary).
         val finalTitle = if (type == ExpenseType.INCOME) categoryName.orEmpty() else title.trim()
         require(finalTitle.isNotBlank()) { if (type == ExpenseType.INCOME) "Choose a category" else "Enter a title" }
@@ -195,6 +204,7 @@ class EntryEditViewModel(
                 receiptPath = finalReceipt,
                 createdAt = base?.createdAt ?: now,
                 updatedAt = now,
+                createdBy = base?.createdBy.orEmpty(),
             ),
         )
         finished = true
@@ -239,7 +249,7 @@ fun EntryEditScreen(bookId: String, entryId: String?, kind: EntryKind, initialCa
                 subtitle = "Amounts in ₹ INR",
                 navigation = { BackButton(onDone) },
                 actions = {
-                    if (vm.existing != null) {
+                    if (vm.existing != null && vm.canEdit) {
                         SquareIconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }
                     }
                 },
@@ -370,7 +380,12 @@ fun EntryEditScreen(bookId: String, entryId: String?, kind: EntryKind, initialCa
 
                 if (!isSettlement && !isIncome) {
                     Label("Receipt")
-                    val preview: Any? = vm.newReceipt ?: vm.receiptPath?.let { File(it) }
+                    // Receipts stay on the phone that added them (free Firebase plan has no file storage).
+                    val localFile = vm.receiptPath?.let { File(it) }?.takeIf { it.exists() }
+                    val preview: Any? = vm.newReceipt ?: localFile
+                    if (preview == null && vm.receiptPath != null) {
+                        Text("Receipt photo is saved on the phone that added it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (preview != null) {
                         AsyncImage(
                             model = preview,
@@ -387,7 +402,12 @@ fun EntryEditScreen(bookId: String, entryId: String?, kind: EntryKind, initialCa
                     }
                 }
 
-                Button(
+                if (!vm.canEdit) {
+                    Text(
+                        "Only the person who added this entry or a book admin can change it.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else Button(
                     onClick = vm::save,
                     enabled = !vm.busy,
                     shape = RoundedCornerShape(16.dp),

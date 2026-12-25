@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.mybook.app.AppContainer
+import com.mybook.app.data.BookRole
 import com.mybook.app.domain.Period
 import com.mybook.app.ui.books.RenameBookDialog
 import com.mybook.app.ui.common.ActionViewModel
@@ -79,8 +80,9 @@ class HomeViewModel(private val bookId: String, private val container: AppContai
     private val started = SharingStarted.WhileSubscribed(5_000)
 
     val book = repo.observeBook(bookId).stateIn(viewModelScope, started, null)
+    val role = repo.observeRole(bookId).stateIn(viewModelScope, started, BookRole.NONE)
     val members = repo.observeMembers(bookId).stateIn(viewModelScope, started, emptyList())
-    val categories = repo.observeCategories().stateIn(viewModelScope, started, emptyList())
+    val categories = repo.observeCategories(bookId).stateIn(viewModelScope, started, emptyList())
     val entries = repo.observeExpenses(bookId).stateIn(viewModelScope, started, emptyList())
     val dueCount = repo.observeReminders(bookId)
         .map { list -> list.count { it.needsAttention(LocalDate.now()) } }
@@ -123,6 +125,7 @@ fun HomeScreen(bookId: String, nav: HomeNav) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val entries by vm.entries.collectAsStateWithLifecycle()
     val dueCount by vm.dueCount.collectAsStateWithLifecycle()
+    val role by vm.role.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(HomeTab.HOME) }
     var period by rememberSaveable { mutableStateOf(Period.MONTH) }
     var anchor by rememberSaveable { mutableStateOf(LocalDate.now()) }
@@ -153,7 +156,9 @@ fun HomeScreen(bookId: String, nav: HomeNav) {
                             DropdownMenuItem(text = { Text("All books") }, onClick = { menuOpen = false; vm.switchBook() })
                             DropdownMenuItem(text = { Text("Balances & settle up") }, onClick = { menuOpen = false; nav.openBalances() })
                             DropdownMenuItem(text = { Text("Reminders · payments & expiry dates") }, onClick = { menuOpen = false; nav.openAlerts() })
-                            DropdownMenuItem(text = { Text("Admin · categories, members & backup") }, onClick = { menuOpen = false; nav.openAdmin() })
+                            if (role.isAdmin) {
+                                DropdownMenuItem(text = { Text("Admin · logins, people & categories") }, onClick = { menuOpen = false; nav.openAdmin() })
+                            }
                             DropdownMenuItem(
                                 text = { Text("Export to CSV (Excel)") },
                                 onClick = {
@@ -162,8 +167,10 @@ fun HomeScreen(bookId: String, nav: HomeNav) {
                                     exportLauncher.launch("mybook-$safeName-${LocalDate.now()}.csv")
                                 },
                             )
-                            DropdownMenuItem(text = { Text("Rename book") }, onClick = { menuOpen = false; renaming = true })
-                            DropdownMenuItem(text = { Text("Delete book") }, onClick = { menuOpen = false; confirmDelete = true })
+                            if (role == BookRole.MASTER) {
+                                DropdownMenuItem(text = { Text("Rename book") }, onClick = { menuOpen = false; renaming = true })
+                                DropdownMenuItem(text = { Text("Delete book") }, onClick = { menuOpen = false; confirmDelete = true })
+                            }
                         }
                     }
                 },
@@ -229,7 +236,7 @@ fun HomeScreen(bookId: String, nav: HomeNav) {
                     onPeriod = { period = it },
                     onAnchor = { anchor = it },
                     onOpenCategory = nav.openCategory,
-                    onOpenAdmin = nav.openAdmin,
+                    onOpenAdmin = nav.openAdmin.takeIf { role.isAdmin },
                 )
                 HomeTab.INCOME -> IncomeTab(
                     entries = entries,
@@ -266,7 +273,7 @@ fun HomeScreen(bookId: String, nav: HomeNav) {
             title = { Text("Delete \"$bookName\"?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("All expenses, income, reminders, members and receipts in this book are permanently deleted from this phone.")
+                    Text("All expenses, income, reminders and people in this book are permanently deleted for everyone.")
                     Text("Type the book name to confirm:", fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = typed,

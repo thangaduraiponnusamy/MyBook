@@ -33,7 +33,7 @@ class Converters {
         ExpenseEntity::class,
         ReminderEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -69,10 +69,17 @@ abstract class MyBookDatabase : RoomDatabase() {
             }
         }
 
+        // v6: data lives in Firebase; the local database is only kept to upload old phone data once.
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `expenses` ADD COLUMN `createdBy` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         // POC: schema changes without a migration reset local data.
         fun create(context: Context): MyBookDatabase =
             Room.databaseBuilder(context, MyBookDatabase::class.java, "mybook.db")
-                .addMigrations(MIGRATION_2_4, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_2_4, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigration()
                 .build()
     }
