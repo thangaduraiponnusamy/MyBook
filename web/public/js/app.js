@@ -48,7 +48,7 @@ function field(label, input, wide) {
 
 const brand = (href) => h(href ? 'a' : 'div', { href, class: 'brand' },
   h('img', { src: '/logo.svg', alt: '', width: '32', height: '32' }),
-  h('span', {}, h('b', {}, 'MyBook'), h('small', {}, 'Shared expense book')));
+  h('span', { class: 'brand-text' }, h('b', {}, 'MyBook'), h('small', {}, 'Split & Save')));
 
 let toastTimer;
 function toast(text, error) {
@@ -249,7 +249,7 @@ async function renderBook(id, tab) {
     tabs.map(([k, label]) => h('a', { href: `#/book/${id}/${k}`, class: k === tab ? 'on' : '' }, label)));
 
   const body = await { entries: entriesTab, reminders: remindersTab, members: membersTab, categories: categoriesTab, settings: settingsTab }[tab](ctx);
-  shell(book.name, h('p', { class: 'muted' }, `Your role: ${roleLabel[role] || role}`), nav, ...body);
+  shell(book.name, h('span', { class: 'role' }, `Your role: ${roleLabel[role] || role}`), nav, ...body);
 }
 
 // ---------- entries ----------
@@ -306,7 +306,7 @@ async function entriesTab(ctx) {
   const rows = entries.map((e) => {
     const c = ctx.catMap[e.categoryId];
     const settlement = e.type === 'SETTLEMENT';
-    const del = h('button', { class: 'link', onclick: () => confirm(`Delete "${e.title}"?`) && act(del, () => fb.deleteEntry(ctx.id, e.id), 'Entry deleted') }, 'Delete');
+    const del = h('button', { class: 'link bad', onclick: () => confirm(`Delete "${e.title}"?`) && act(del, () => fb.deleteEntry(ctx.id, e.id), 'Entry deleted') }, 'Delete');
     const by = settlement ? `${personName[e.paidBy] || '?'} paid ${personName[e.splitWith?.[0]] || '?'}`
       : (personName[e.paidBy] || e.createdByName || '');
     return h('tr', {},
@@ -337,7 +337,7 @@ async function entriesTab(ctx) {
       h('div', { class: 'kpi' }, h('div', {}, 'Balance'), h('div', { class: 'v' }, fmt(income - expense)))),
     form,
     h('div', { class: 'card' }, entries.length ? h('table', {},
-      h('thead', {}, h('tr', {}, ['Date', 'Category', 'Title', 'By', 'Amount', ''].map((t) => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['Date', 'Category', 'Title', 'By', 'Amount', ''].map((t) => h('th', { class: t === 'Amount' ? 'num' : '' }, t)))),
       h('tbody', {}, rows)) : h('p', { class: 'muted' }, 'No entries in this month.')),
   ];
 }
@@ -355,7 +355,7 @@ async function remindersTab(ctx) {
   kind.addEventListener('change', () => fillCats());
   fillCats();
   const title = h('input', { maxlength: '120', required: true, placeholder: 'e.g. Car insurance, Electricity bill' });
-  const amount = h('input', { inputmode: 'decimal', placeholder: 'Optional for renewals', size: '12' });
+  const amount = h('input', { inputmode: 'decimal', placeholder: 'Optional for renewals', size: '20' });
   const due = h('input', { type: 'date', value: today(), required: true });
   const repeat = h('select', {}, REPEATS.map(([v, l]) => h('option', { value: v }, l)));
   const days = h('input', { type: 'number', min: '0', max: '365', value: String(defaultDays), required: true, style: 'width:90px' });
@@ -396,7 +396,7 @@ async function remindersTab(ctx) {
     const renewal = isRenewal(r);
     const c = ctx.catMap[r.categoryId];
     const n = daysUntil(r.dueDate);
-    const del = h('button', { class: 'link', onclick: () => confirm(`Delete "${r.title}"?`) && act(del, () => fb.deleteReminder(ctx.id, r.id), 'Reminder deleted') }, 'Delete');
+    const del = h('button', { class: 'link bad', onclick: () => confirm(`Delete "${r.title}"?`) && act(del, () => fb.deleteReminder(ctx.id, r.id), 'Reminder deleted') }, 'Delete');
     const pay = h('button', {
       class: 'link',
       onclick: () => confirm(`Record ${fmt(r.amount)} for "${r.title}" as paid today?`) && act(pay, () => fb.payReminder(ctx.id, r, {
@@ -423,7 +423,7 @@ async function remindersTab(ctx) {
   const attention = reminders.filter((r) => daysUntil(r.dueDate) <= (r.remindDaysBefore ?? 0));
   const upcoming = reminders.filter((r) => !attention.includes(r));
   const table = (list) => h('table', {},
-    h('thead', {}, h('tr', {}, ['Due', 'Type', 'Title', 'Repeat', 'Amount', ''].map((t) => h('th', {}, t)))),
+    h('thead', {}, h('tr', {}, ['Due', 'Type', 'Title', 'Repeat', 'Amount', ''].map((t) => h('th', { class: t === 'Amount' ? 'num' : '' }, t)))),
     h('tbody', {}, list.map(row)));
 
   return [
@@ -450,7 +450,7 @@ async function membersTab(ctx) {
     }, h('option', { value: 'user' }, 'User'), h('option', { value: 'admin' }, 'Admin'));
     role.value = m.role;
     const remove = h('button', {
-      class: 'link', disabled: isSelf(uid),
+      class: 'link bad', disabled: isSelf(uid),
       onclick: () => {
         if (!confirm(`Remove ${m.name} from this book?`)) return;
         const next = { ...members };
@@ -502,15 +502,15 @@ async function membersTab(ctx) {
       }, 'Person added');
     },
   }, h('h2', { style: 'width:100%' }, 'People for splitting costs'),
-  h('div', { style: 'width:100%' }, people.length ? people.map((p) => {
+  h('div', { class: 'chips' }, people.length ? people.map((p) => {
     const rm = h('button', {
-      type: 'button', class: 'link',
+      type: 'button', class: 'link bad', 'aria-label': `Remove ${p.name}`,
       onclick: () => confirm(`Remove ${p.name}?`) && act(rm, async () => {
         if (await fb.personUsed(ctx.id, p.id)) throw new Error(`${p.name} has entries in this book and can't be removed`);
         await fb.savePeople(ctx.id, people.filter((x) => x.id !== p.id));
       }, 'Person removed'),
-    }, 'Remove');
-    return h('div', { class: 'row' }, h('span', {}, p.name), rm);
+    }, '✕');
+    return h('span', { class: 'chip' }, h('span', {}, p.name), rm);
   }) : h('p', { class: 'muted' }, 'No people yet.')),
   field('Name', personName, true), addPerson);
 
@@ -549,9 +549,9 @@ async function categoriesTab(ctx) {
   const group = (k, label) => {
     const list = ctx.categories.filter((c) => c.kind === k);
     return h('div', { class: 'card' }, h('h2', {}, `${label} (${list.length})`), h('table', {}, h('tbody', {}, list.map((c) => {
-      const del = h('button', { class: 'link', onclick: () => confirm(`Delete ${c.name}?`) && act(del, () => fb.deleteCategory(ctx.id, c.id), 'Category deleted') }, 'Delete');
+      const del = h('button', { class: 'link bad', onclick: () => confirm(`Delete ${c.name}?`) && act(del, () => fb.deleteCategory(ctx.id, c.id), 'Category deleted') }, 'Delete');
       return h('tr', {},
-        h('td', { style: 'width:40px' }, h('span', { class: 'pill', style: `background:${/^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color : '#94A3B8'}` }, c.emoji)),
+        h('td', { style: 'width:46px' }, h('span', { class: 'cat', style: `background:${/^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color : '#94A3B8'}` }, c.emoji)),
         h('td', {}, c.name),
         h('td', { class: 'actions' }, h('button', {
           class: 'link',
