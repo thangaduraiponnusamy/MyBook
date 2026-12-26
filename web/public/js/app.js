@@ -48,7 +48,7 @@ function field(label, input, wide) {
 
 const brand = (href) => h(href ? 'a' : 'div', { href, class: 'brand' },
   h('img', { src: '/logo.svg', alt: '', width: '32', height: '32' }),
-  h('span', { class: 'brand-text' }, h('b', {}, 'MyBook'), h('small', {}, 'Split & Save')));
+  h('span', { class: 'brand-text' }, h('b', {}, 'MyBook'), h('small', {}, 'Track. Save. Grow.')));
 
 let toastTimer;
 function toast(text, error) {
